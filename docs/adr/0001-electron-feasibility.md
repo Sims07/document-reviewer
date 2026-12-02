@@ -1,6 +1,6 @@
 # ADR-0001 — Évaluer Electron sur Windows
 
-- Statut : proposé (expérimentation autorisée, adoption non validée)
+- Statut : remplacé par [ADR-0002](0002-pwa-platform.md) après blocage SmartScreen
 - Date : 2026-12-02
 
 ## Contexte

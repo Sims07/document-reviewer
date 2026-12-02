@@ -1,6 +1,6 @@
 # Prototype Electron — essai sur Windows
 
-Statut : guide de recette du prototype 0.1.0. Un paquet est disponible uniquement si le workflow Electron prototype a réussi et publié son artefact Windows. Le choix définitif de plateforme dépend du test sur poste autorisé.
+Statut : historique, prototype remplacé par la [PWA](PWA_PROTOTYPE.md) après blocage SmartScreen. Ne pas utiliser sur le poste bloqué. Un paquet est disponible uniquement si le workflow Electron prototype a réussi et publié son artefact Windows. Le choix définitif de plateforme dépend du test sur poste autorisé.
 
 ## Mode utilisateur recommandé
 

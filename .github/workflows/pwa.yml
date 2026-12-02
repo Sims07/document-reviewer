@@ -1,0 +1,47 @@
+name: PWA prototype
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: pwa-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: .node-version
+      - name: Require versioned lockfile
+        run: |
+          if [ ! -f package-lock.json ]; then
+            npm install --package-lock-only --ignore-scripts --no-audit
+            node -e 'const s=require("fs").readFileSync("package-lock.json").toString("base64"); for(let i=0;i<s.length;i+=4000) console.log("LOCK_CHUNK:"+s.slice(i,i+4000)); console.log("LOCK_END:"+s.length)'
+            exit 1
+          fi
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - name: Format check
+        run: |
+          if ! npm run format:check; then
+            npm run format
+            node -e 'const fs=require("node:fs"); const cp=require("node:child_process"); for(const p of cp.execFileSync("git",["diff","--name-only"],{encoding:"utf8"}).trim().split(/\r?\n/).filter(Boolean)){const s=fs.readFileSync(p).toString("base64"); console.log("FMT_FILE:"+p+":"+s.length); for(let i=0;i<s.length;i+=4000) console.log("FMT_CHUNK:"+s.slice(i,i+4000)); console.log("FMT_END")}'
+            exit 1
+          fi
+      - run: npm run check:test-discovery
+      - run: npm run test:coverage
+      - run: npm run build
+      - run: npm run build-storybook
+      - run: npx playwright install --with-deps chromium webkit
+      - run: npm run test:e2e
+      - run: npm audit --audit-level=high
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: document-reviewer-pwa
+          path: dist/
+          retention-days: 7

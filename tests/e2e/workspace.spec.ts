@@ -1,148 +1,93 @@
-import { test, expect, _electron as electron } from "@playwright/test";
-import { mkdtemp, writeFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { test, expect } from "@playwright/test";
 import { syntheticDocx } from "../fixtures/synthetic-docx";
 
-function launch() {
-  return process.env.REVIEWER_PACKAGED === "1"
-    ? electron.launch({
-        executablePath: resolve(
-          "release/Document-Reviewer/Document Reviewer.exe",
-        ),
-        args: [],
-      })
-    : electron.launch({ args: ["."] });
-}
-
-test("desktop workspace starts and rejects unsafe source URLs", async () => {
-  const app = await launch();
-  try {
-    const page = await app.firstWindow();
-    await expect(
-      page.getByRole("heading", { name: "Document Reviewer" }),
-    ).toBeVisible();
-    await expect(page.getByRole("region", { name: "DAL Word" })).toBeVisible();
-    const mega = page.getByRole("region", { name: "MegaOPEX" });
-    await mega.getByLabel("URL de la source").fill("file:///example.invalid");
-    await mega.getByRole("button", { name: "Ouvrir", exact: true }).click();
-    await expect(mega.getByRole("status")).toHaveText(
-      "URL HTTPS ou origines SSO invalides.",
-    );
-    await expect(
-      page.getByRole("region", { name: "Confluence" }).getByRole("status"),
-    ).toHaveText("Saisir une URL HTTPS.");
-    expect(
-      await page.evaluate(() => [
-        typeof window.reviewer,
-        typeof (window as unknown as Record<string, unknown>).require,
-        typeof (window as unknown as Record<string, unknown>).process,
-      ]),
-    ).toEqual(["object", "undefined", "undefined"]);
-  } finally {
-    await app.close();
-  }
+test("rejects unsafe URLs and opens external sources only on request", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Document Reviewer" })).toBeVisible();
+  const mega = page.getByRole("region", { name: "MegaOPEX" });
+  await mega.getByLabel("URL de la source").fill("file:///example.invalid");
+  await mega.getByRole("button", { name: "Essayer dans le panneau" }).click();
+  await expect(mega.getByRole("status")).toContainText("URL HTTPS externe");
+  await expect(page.locator("iframe")).toHaveCount(0);
+  await page.evaluate(() => {
+    window.open = (url, target, features) => {
+      document.body.dataset.opened = [url, target, features].join("|");
+      return null;
+    };
+  });
+  await mega.getByLabel("URL de la source").fill("https://mega.example.invalid/");
+  await mega.getByRole("button", { name: "Ouvrir dans le navigateur" }).click();
+  await expect(page.locator("body")).toHaveAttribute("data-opened", /https:\/\/mega\.example\.invalid\/\|_blank\|noopener,noreferrer,popup/);
+  await expect(mega.getByRole("status")).toContainText("Ouverture demandée");
 });
 
-test("loads two independent synthetic sources with no privileged bridge", async () => {
-  const app = await launch();
-  try {
-    const page = await app.firstWindow();
-    await app.evaluate(({ app }) => {
-      app.on("session-created", (profile) => {
-        profile.protocol.handle("https", (request) => {
-          const host = new URL(request.url).hostname;
-          const body =
-            '<html><body><h1>Source fictive</h1><a id="offsite" href="https://unauthorized.invalid/">Lien externe</a></body></html>';
-          return new Response(body, {
-            headers: { "content-type": "text/html", "x-synthetic-host": host },
-          });
-        });
-      });
-    });
-    for (const [label, url] of [
-      ["MegaOPEX", "https://mega.example.invalid/"],
-      ["Confluence", "https://wiki.example.invalid/"],
-    ] as const) {
-      const panel = page.getByRole("region", { name: label });
-      await panel.getByLabel("URL de la source").fill(url);
-      await panel.getByRole("button", { name: "Ouvrir", exact: true }).click();
-      await expect(panel.getByRole("status")).toHaveText("Source chargée.");
-    }
-    const result = await app.evaluate(async ({ webContents }) => {
-      const views = webContents
-        .getAllWebContents()
-        .filter((wc) => wc.getURL().includes(".example.invalid/"));
-      return {
-        count: views.length,
-        separate: views.length === 2 && views[0]?.session !== views[1]?.session,
-        checks: await Promise.all(
-          views.map(async (wc) => {
-            const bridge: unknown = await wc.executeJavaScript(
-              "typeof window.reviewer + ':' + typeof require + ':' + typeof process",
-            );
-            return bridge;
-          }),
-        ),
-      };
-    });
-    expect(result.count).toBe(2);
-    expect(result.separate).toBe(true);
-    for (const check of result.checks)
-      expect(check).toBe("undefined:undefined:undefined");
-    await app.evaluate(async ({ webContents }) => {
-      const mega = webContents
-        .getAllWebContents()
-        .find((wc) => wc.getURL().startsWith("https://mega.example.invalid/"));
-      if (!mega) throw new Error("Missing synthetic view");
-      await mega.executeJavaScript(
-        "document.getElementById('offsite').click()",
-      );
-    });
-    await expect(
-      page.getByRole("region", { name: "MegaOPEX" }).getByRole("status"),
-    ).toContainText("Navigation bloquée");
-    await page
-      .getByRole("region", { name: "MegaOPEX" })
-      .getByRole("button", { name: "Fermer" })
-      .click();
-    await expect(
-      page.getByRole("region", { name: "MegaOPEX" }).getByRole("status"),
-    ).toHaveText("Vue fermée.");
-    await expect(
-      page.getByRole("region", { name: "Confluence" }).getByRole("status"),
-    ).toHaveText("Source chargée.");
-  } finally {
-    await app.close();
+test("uses separate sandboxed source frames with an always available fallback", async ({
+  page,
+}) => {
+  await page.route("https://**.example.invalid/**", (route) =>
+    route.fulfill({ contentType: "text/html", body: "<h1>Source fictive</h1>" }),
+  );
+  await page.goto("/");
+  for (const [label, url] of [
+    ["MegaOPEX", "https://mega.example.invalid/"],
+    ["Confluence", "https://wiki.example.invalid/"],
+  ] as const) {
+    const panel = page.getByRole("region", { name: label });
+    await panel.getByLabel("URL de la source").fill(url);
+    await panel.getByRole("button", { name: "Essayer dans le panneau" }).click();
+    const frame = page.locator('iframe[title="Vue ' + label + '"]');
+    await expect(frame).toHaveAttribute("sandbox", "allow-scripts allow-forms");
+    await expect(frame).toHaveAttribute("referrerpolicy", "no-referrer");
+    await expect(panel.getByRole("button", { name: "Ouvrir dans le navigateur" })).toBeEnabled();
   }
+  await expect(page.locator("iframe")).toHaveCount(2);
+  await page.getByRole("region", { name: "MegaOPEX" }).getByRole("button", { name: "Fermer" }).click();
+  await expect(page.locator("iframe")).toHaveCount(1);
 });
 
-test("renders a local synthetic Word document without modifying it", async () => {
-  const folder = await mkdtemp(join(tmpdir(), "reviewer-test-"));
-  const path = join(folder, "synthetic.docx");
-  const original = syntheticDocx();
-  await writeFile(path, original);
-  const app = await launch();
-  try {
-    await app.evaluate(({ dialog }, filePath) => {
-      dialog.showOpenDialog = async () => ({
-        canceled: false,
-        filePaths: [filePath],
-      });
-    }, path);
-    const page = await app.firstWindow();
-    await page.getByRole("button", { name: "Choisir un DOCX" }).click();
-    await expect(page.getByText("DAL fictif - ADR-001")).toBeVisible();
-    await expect(
-      page.getByRole("region", { name: "DAL Word" }).getByRole("status"),
-    ).toContainText("Aperçu local");
-    await expect(
-      page.getByRole("button", { name: "Ouvrir dans Word" }),
-    ).toBeEnabled();
-  } finally {
-    await app.close();
-    const { readFile } = await import("node:fs/promises");
-    expect(await readFile(path)).toEqual(original);
-    await rm(folder, { recursive: true, force: true });
-  }
+test("renders a synthetic DOCX locally in an isolated scriptless frame", async ({
+  page,
+}) => {
+  const externalRequests: string[] = [];
+  page.on("request", (request) => {
+    if (!request.url().startsWith("http://127.0.0.1:4173/") && /^https?:/.test(request.url())) externalRequests.push(request.url());
+  });
+  await page.goto("/");
+  await page.getByLabel("Fichier DOCX").setInputFiles({
+    name: "fictif.docx",
+    mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    buffer: syntheticDocx(),
+  });
+  const preview = page.locator('iframe[title="Aperçu du DAL"]');
+  await expect(preview).toHaveAttribute("sandbox", "");
+  await expect(page.frameLocator('iframe[title="Aperçu du DAL"]').getByText("DAL fictif - ADR-001")).toBeVisible();
+  await expect(page.getByRole("region", { name: "DAL Word" }).getByRole("status")).toContainText("Aperçu local");
+  expect(externalRequests).toEqual([]);
+  await page.getByRole("button", { name: "Retirer le document" }).click();
+  await expect(preview).toHaveCount(0);
+});
+
+test("caches only the app shell and reopens offline", async ({
+  page,
+  context,
+  browserName,
+}) => {
+  test.skip(browserName === "webkit", "Playwright WebKit service worker support varies; offline validated in Chromium.");
+  await page.goto("/");
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+  const keys = await page.evaluate(async () => {
+    const names = await caches.keys();
+    const own = names.filter((name) => name.startsWith("document-reviewer-pwa-"));
+    return (await Promise.all(own.map(async (name) => (await (await caches.open(name)).keys()).map((request) => request.url)))).flat();
+  });
+  expect(keys.length).toBeGreaterThan(3);
+  expect(keys.every((url) => url.startsWith("http://127.0.0.1:4173/") && !url.includes("?"))).toBe(true);
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Document Reviewer" })).toBeVisible();
+  await context.setOffline(false);
 });
