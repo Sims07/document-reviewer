@@ -4,12 +4,14 @@ from pathlib import Path
 from uuid import UUID
 
 from PySide6.QtCore import QObject, QStandardPaths, Qt, QTimer
-from PySide6.QtGui import QCloseEvent
+from PySide6.QtGui import QAction, QCloseEvent
 from PySide6.QtWidgets import (
+    QDockWidget,
     QFileDialog,
     QHBoxLayout,
     QLabel,
     QMainWindow,
+    QMessageBox,
     QPushButton,
     QStackedWidget,
     QVBoxLayout,
@@ -18,9 +20,13 @@ from PySide6.QtWidgets import (
 
 from .design_system import splitter, status
 from .review_campaign.adapters import LocalDocumentInspector, SQLiteCampaignStore
-from .review_campaign.api import CampaignId, ReviewItemSummary, ReviewStatus
+from .review_campaign.api import CampaignId, DalId, ReviewItemSummary, ReviewStatus
 from .review_campaign.application import CampaignService, MissingDocumentError
 from .review_campaign.ui import CampaignHome
+from .review_findings.adapters.excel_exporter import OpenpyxlReadingSheetWriter
+from .review_findings.application import ReviewFindings, campaign_export_targets
+from .review_findings.domain import DocumentAnchor, PageProvenance
+from .review_findings.ui import ReviewFindingsPanel
 from .review_workspace.adapters import (
     SQLiteReferenceCatalog,
     WordComConverter,
@@ -35,8 +41,14 @@ from .review_workspace.source_ui import SourcePanel
 
 
 class Workspace(QMainWindow):
-    def __init__(self, profiles: QObject, database: Path | None = None) -> None:
+    def __init__(
+        self,
+        profiles: QObject,
+        database: Path | None = None,
+        findings: ReviewFindings | None = None,
+    ) -> None:
         super().__init__()
+        self.review_findings = findings
         self.setWindowTitle("Document Reviewer")
         self.resize(1440, 900)
         preview = DocxPreview(profiles)
@@ -57,6 +69,7 @@ class Workspace(QMainWindow):
         self.home = CampaignHome(self.campaigns)
         self.home.open_item.connect(self.open_item)
         self.home.campaign_selected.connect(self.remember_campaign)
+        self.home.export_campaign.connect(self.export_campaign_findings)
         self.stack = QStackedWidget()
         self.stack.addWidget(self.home)
         horizontal = splitter(Qt.Orientation.Horizontal)
@@ -83,6 +96,9 @@ class Workspace(QMainWindow):
         self.current_id: UUID | None = None
         self.current_selection: DocumentSelection | None = None
         self.current_campaign: CampaignId | None = None
+        self.findings_dock: QDockWidget | None = None
+        self.findings_panel: ReviewFindingsPanel | None = None
+        self.findings_action: QAction | None = None
         self.navigation_label = QLabel("Aucun DAL sélectionné")
         controls = QHBoxLayout()
         self.back_button = QPushButton("Tableau de bord")
@@ -91,6 +107,7 @@ class Workspace(QMainWindow):
         self.next_open_button = QPushButton("Prochain non terminé")
         self.finish_button = QPushButton("Terminer et passer au suivant")
         self.reopen_button = QPushButton("Rouvrir la relecture")
+        self.export_campaign_button = QPushButton("Exporter les FDL de la campagne…")
         for button in (
             self.back_button,
             self.previous_button,
@@ -98,6 +115,7 @@ class Workspace(QMainWindow):
             self.next_open_button,
             self.finish_button,
             self.reopen_button,
+            self.export_campaign_button,
         ):
             controls.addWidget(button)
         review_page = QWidget()
@@ -115,6 +133,7 @@ class Workspace(QMainWindow):
         self.next_open_button.clicked.connect(self.open_next_todo)
         self.finish_button.clicked.connect(self.finish_and_next)
         self.reopen_button.clicked.connect(self.reopen_current)
+        self.export_campaign_button.clicked.connect(self.export_campaign_findings)
         self._update_actions()
         self._restore_selection()
 
@@ -212,6 +231,8 @@ class Workspace(QMainWindow):
             f"campagne {campaign.name if campaign else 'inconnue'}"
         )
         self.document.load(path, self.document.word_export.isChecked())
+        if self.review_findings is not None:
+            self.attach_review_findings(item.campaign_id, item.dal_id)
         megaopex, confluence = self.references.references(item_id)
         self.sources["megaopex"].select_item(item_id, megaopex)
         self.sources["confluence"].select_item(item_id, confluence)
@@ -219,6 +240,8 @@ class Workspace(QMainWindow):
         self._update_actions(item.status)
 
     def show_home(self) -> None:
+        if self.findings_dock is not None:
+            self.findings_dock.hide()
         for source in self.sources.values():
             source.clear_item()
         self.current_id = None
@@ -274,6 +297,121 @@ class Workspace(QMainWindow):
         self.next_open_button.setEnabled(active)
         self.finish_button.setEnabled(active and state is not ReviewStatus.DONE)
         self.reopen_button.setEnabled(active and state is ReviewStatus.DONE)
+        self.export_campaign_button.setEnabled(self.current_campaign is not None)
+
+    def attach_review_findings(self, campaign_id: CampaignId, dal_id: DalId) -> None:
+        if self.review_findings is None:
+            return
+        if self.findings_panel is not None:
+            self.reader.revision_changed.disconnect(self.findings_panel.refresh)
+            self.reader.text.selectionChanged.disconnect(self.findings_panel.refresh_action_state)
+        if self.findings_dock is not None:
+            if self.findings_action is not None:
+                self.menuBar().removeAction(self.findings_action)
+            self.removeDockWidget(self.findings_dock)
+            self.findings_dock.deleteLater()
+        panel = ReviewFindingsPanel(
+            self.review_findings,
+            OpenpyxlReadingSheetWriter(),
+            campaign_id=campaign_id,
+            dal_id=dal_id,
+            revision=lambda: self.reader.revision_id,
+            selected_anchor=self._selected_anchor,
+            navigate=lambda anchor: self.reader.navigate_to(
+                anchor.location, anchor.logical_position
+            ),
+            source_path=lambda: self.document.current_path,
+        )
+        self.reader.revision_changed.connect(panel.refresh)
+        self.reader.text.selectionChanged.connect(panel.refresh_action_state)
+        dock = QDockWidget("Remarques", self)
+        dock.setObjectName("reviewFindingsDock")
+        dock.setWidget(panel)
+        dock.setAllowedAreas(Qt.DockWidgetArea.RightDockWidgetArea)
+        dock.hide()
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, dock)
+        self.findings_action = dock.toggleViewAction()
+        self.menuBar().addAction(self.findings_action)
+        self.findings_panel = panel
+        self.findings_dock = dock
+
+    def _selected_anchor(self) -> DocumentAnchor | None:
+        selected = self.reader.selected_text_and_location()
+        revision_id = self.reader.revision_id
+        if selected is None or revision_id is None:
+            return None
+        excerpt, location, logical_position, page = selected
+        return DocumentAnchor(
+            revision_id=revision_id,
+            location=location,
+            page=page,
+            page_provenance=PageProvenance.MANUAL
+            if page is not None and location is None
+            else None,
+            excerpt=excerpt,
+            logical_position=logical_position,
+        )
+
+    def export_campaign_findings(self, selected_campaign: CampaignId | None = None) -> None:
+        campaign_id = selected_campaign or self.current_campaign or self.home.current_campaign
+        if campaign_id is None or self.review_findings is None:
+            status(self.message, "Sélectionnez une campagne avant l’export.", "error")
+            return
+        items = self.campaigns.dashboard(campaign_id)
+        if not items:
+            status(self.message, "Cette campagne ne contient aucun DAL.", "error")
+            return
+        stale_count = sum(
+            finding.anchor is not None
+            and finding.revision_id != DocumentRevisionId(item.revision_id)
+            for item in items
+            for finding in self.review_findings.list_for_dal(campaign_id, item.dal_id)
+        )
+        if stale_count:
+            status(
+                self.message,
+                f"{stale_count} ancrage(s) concernent une ancienne révision. "
+                "Ouvrez les DAL concernés et réassociez leurs remarques avant l’export.",
+                "error",
+            )
+            return
+        directory = QFileDialog.getExistingDirectory(self, "Dossier des fiches de lecture")
+        if not directory:
+            return
+        destination = Path(directory)
+        sources = [
+            (item.dal_id, Path(self.campaigns.get_item(item.item_id).source_path).name)
+            for item in items
+        ]
+        targets = campaign_export_targets(sources, destination)
+        existing = any(target.exists() for target in targets)
+        overwrite = False
+        if existing:
+            answer = QMessageBox.question(
+                self,
+                "Remplacer les fiches existantes ?",
+                "Au moins une fiche existe déjà. Voulez-vous remplacer les fichiers concernés ?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+            overwrite = True
+        try:
+            exports = self.review_findings.export_campaign(
+                campaign_id=campaign_id,
+                dal_sources=sources,
+                destination_directory=destination,
+                writer=OpenpyxlReadingSheetWriter(),
+                overwrite=overwrite,
+            )
+            status(self.message, f"{len(exports)} fiches de lecture générées.", "success")
+        except (OSError, ValueError) as error:
+            status(
+                self.message,
+                f"Les fiches de lecture n’ont pas pu être créées : {error}",
+                "error",
+            )
 
     def closeEvent(self, event: QCloseEvent) -> None:
         if self.document.job is not None:

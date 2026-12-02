@@ -2,6 +2,7 @@ import argparse
 import os
 import sys
 from contextlib import ExitStack
+from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -10,6 +11,8 @@ from PySide6.QtCore import QObject, Qt, QTimer
 from PySide6.QtWidgets import QApplication
 
 from .design_system import install
+from .review_findings.adapters.sqlite_store import SQLiteFindingStore, default_database_path
+from .review_findings.application import ReviewFindings
 from .shell import Workspace
 from .updates.adapters import check_release, read_build, stage_release
 from .updates.ui import UpdatePanel
@@ -33,9 +36,11 @@ def main() -> int:
         database = (
             Path(cleanup.enter_context(TemporaryDirectory())) / "reviews.sqlite3"
             if options.smoke
-            else None
+            else default_database_path()
         )
-        window = Workspace(profiles, database=database)
+        store = SQLiteFindingStore(database)
+        findings = ReviewFindings(store, store, lambda: datetime.now().astimezone())
+        window = Workspace(profiles, database=database, findings=findings)
         window.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         root = os.environ.get("DR_INSTALL_ROOT")
         if root and not options.smoke:
