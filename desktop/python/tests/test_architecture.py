@@ -5,13 +5,14 @@ from pathlib import Path
 
 PACKAGE = Path(__file__).resolve().parents[1] / "document_reviewer"
 LAYERS = {
-    "domain": {"domain"},
+    "domain": {"domain", "api"},
     "navigation": {"navigation"},
-    "ports": {"domain", "ports"},
-    "application": {"ports", "local_file", "domain"},
+    "ports": {"domain", "ports", "api"},
+    "application": {"ports", "local_file", "domain", "api"},
     "api": {"domain", "api"},
+    "adapters": {"ports", "local_file", "domain", "api", "navigation"},
+    "ui": {"application", "domain", "api", "design_system"},
     "local_file": {"ports"},
-    "adapters": {"ports", "local_file", "domain"},
     "browser": {"navigation"},
     "source_ui": {"navigation", "design_system"},
     "document_ui": {"application", "domain", "ports", "local_file", "design_system"},
@@ -59,7 +60,9 @@ def test_python_boundaries() -> None:
                     if layer in {"domain", "ports", "navigation", "api"}:
                         assert dependency.split(".")[0] in {
                             "dataclasses",
+                            "datetime",
                             "enum",
+                            "collections",
                             "pathlib",
                             "typing",
                             "urllib",

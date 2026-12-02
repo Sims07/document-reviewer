@@ -19,6 +19,8 @@ def main() -> int:
         print(f"Python {sys.version.split()[0]} / PySide6 {__version__} / {sys.platform}")
         return 0
     app = QApplication(sys.argv[:1])
+    app.setOrganizationName("Document Reviewer")
+    app.setApplicationName("DocumentReviewer")
     install(app)
     profiles = QObject()
     window = Workspace(profiles)

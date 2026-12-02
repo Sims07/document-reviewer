@@ -1,6 +1,6 @@
 # Document Reviewer
 
-Application Windows de relecture d’un DAL avec Word/PDF, MegaOPEX et Confluence dans une même fenêtre. Le socle Python est distribué sous forme de ZIP versionné par le workflow « Python desktop ». Voir le [guide Windows](desktop/python/WINDOWS.md) pour l’installation, le lancement, le diagnostic et la recette SSO/Word.
+Application Windows de gestion des campagnes de relecture de DAL avec Word/PDF, MegaOPEX et Confluence dans une même fenêtre. Le socle Python est distribué sous forme de ZIP versionné par le workflow « Python desktop ». Voir le [guide Windows](desktop/python/WINDOWS.md) pour l’installation, le lancement, le diagnostic, le stockage local et la recette SSO/Word.
 
 Le DOCX est rendu par défaut avec le même moteur `docx-preview` que la PWA, dans une vue WebEngine hors réseau. Depuis la racine, exécuter `npm ci` puis `npm exec -- vite build --config scripts/desktop-preview.config.mjs` avant les tests ou le packaging desktop. Aucun Node.js n’est nécessaire à l’exécution du ZIP.
 
@@ -13,17 +13,11 @@ Poste de relecture de DAL Word, MegaOPEX et Confluence, sans installation native
 
 ## Utilisation
 
-Voir [recette PWA](docs/PWA_PROTOTYPE.md). Ouvrir le site HTTPS validé dans le navigateur professionnel autorisé. L'installation PWA est facultative. DOCX en mémoire, sources HTTPS ouvertes dans deux fenêtres indépendantes avec placement indicatif à droite du DAL. Edge peut ignorer les dimensions ; utiliser les dispositions Windows si nécessaire. Aucune restriction n'est contournée. Aucun stockage des documents ou des URL, aucune IA ni télémétrie.
+L’application courante démarre sur le tableau de bord des campagnes. La base locale conserve le suivi et les liens confirmés ; les documents restent à leur emplacement. Voir le [guide Windows](desktop/python/WINDOWS.md) pour la sauvegarde et la restauration. Les consignes [PWA](docs/PWA_PROTOTYPE.md) décrivent uniquement le prototype historique.
 
 ## Développement
 
-```sh
-npm ci
-npm run build
-npm run preview
-```
-
-Contrôles : typecheck, lint, format:check, discovery, tests/coverage, build, Storybook, E2E Chromium/WebKit, audit.
+Les commandes principales sont indiquées dans le [guide Windows](desktop/python/WINDOWS.md) et le workflow GitHub Actions. Le profil desktop utilise Ruff, mypy, pytest et pip-audit.
 
 ## Référentiel
 
@@ -36,11 +30,12 @@ Contrôles : typecheck, lint, format:check, discovery, tests/coverage, build, St
 - [Sécurité](docs/SECURITY_AND_OBSERVABILITY.md)
 - [Livraison](docs/DELIVERY.md)
 - [ADR multifenêtre](docs/adr/0003-multi-window-review.md)
+- [ADR persistance des campagnes](docs/adr/0008-local-campaign-storage.md)
 - [ADR PWA](docs/adr/0002-pwa-platform.md)
 - [ADR historique Electron](docs/adr/0001-electron-feasibility.md)
 - [Guide d'amorçage historique](BOOTSTRAP.md)
 
-Le dépôt public contient uniquement du code et des exemples synthétiques. Ne jamais déposer de documents ou de liens professionnels dans GitHub.
+Le dépôt public contient uniquement du code et des exemples synthétiques. Ne jamais déposer de documents ou de liens professionnels dans GitHub. Les campagnes, chemins locaux et liens métier confirmés sont conservés dans la base SQLite locale du profil applicatif Windows ; la base n’est pas chiffrée par défaut. Les procédures de sauvegarde et de restauration figurent dans [le guide Windows](desktop/python/WINDOWS.md).
 
 ## Expérimentation desktop
 

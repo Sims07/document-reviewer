@@ -75,7 +75,8 @@ class SourcePage(QWebEnginePage):
     def acceptNavigationRequest(
         self, url: QUrl | str, navigation_type: QWebEnginePage.NavigationType, is_main_frame: bool
     ) -> bool:
-        allowed = self.policy.permits(QUrl(url))
+        candidate = QUrl(url)
+        allowed = candidate.toString() == "about:blank" or self.policy.permits(candidate)
         if not allowed and is_main_frame:
             self.blocked.emit()
         return allowed

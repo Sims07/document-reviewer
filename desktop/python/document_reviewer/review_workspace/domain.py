@@ -14,6 +14,38 @@ class Pagination(StrEnum):
 
 
 @dataclass(frozen=True)
+class DocumentReference:
+    item_id: UUID
+    url: str
+    label: str
+
+
+@dataclass(frozen=True)
+class MegaOpexReference(DocumentReference):
+    pass
+
+
+@dataclass(frozen=True)
+class ConfluenceReference(DocumentReference):
+    pass
+
+
+@dataclass(frozen=True)
+class ReferenceAssociation:
+    item_id: UUID
+    megaopex: MegaOpexReference | None = None
+    confluence: ConfluenceReference | None = None
+
+
+@dataclass(frozen=True)
+class DocumentSelection:
+    item_id: UUID
+    revision_id: DocumentRevisionId
+    title: str
+    document_version: str
+
+
+@dataclass(frozen=True)
 class DocumentLocation:
     revision_id: DocumentRevisionId
     pagination: Pagination
