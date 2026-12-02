@@ -30,3 +30,21 @@ Pour sauvegarder ou restaurer, fermez d’abord l’application et vérifiez qu�
 6. Fermer puis relancer l’application : la campagne et le DAL précédemment sélectionnés doivent être restaurés avec leurs deux références. Les profils WebEngine sont éphémères ; il peut être nécessaire de s’authentifier de nouveau. En cas d’arrêt brutal, faire traiter les éventuels résidus `document-reviewer-*` du dossier temporaire local selon les règles de purge du poste.
 
 Consigner seulement les catégories de résultat partageables. Exclure les URL, captures, documents, chemins et identifiants réels de GitHub. Les essais synthétiques en CI ne valident ni les connexions réelles ni la fidélité de la pagination Word sur ce poste.
+
+## Mise à jour intégrée
+
+Une dernière installation du ZIP compatible est nécessaire. Démarrez ensuite toujours avec le
+`Start.cmd` du dossier initial. Le bouton de mise à jour est visible dans la barre d'état.
+La recherche contacte uniquement les releases publiques de Document Reviewer ; le téléchargement
+est explicite, vérifié par taille et SHA-256, et peut être annulé. Aucun DAL, URL métier,
+cookie ou diagnostic n'est envoyé. Respectez les autorisations réseau de votre organisation.
+
+Après fermeture normale, le lanceur conserve les versions dans `.versions` et réutilise
+l'environnement Python si le verrou est inchangé ; sinon il installe les dépendances épinglées
+dans un nouvel environnement. Le test de démarrage utilise une base synthétique temporaire.
+Le pointeur de version est remplacé seulement après succès ; en cas d'échec, la version
+précédente redémarre. Le stockage SQLite métier reste dans le profil Qt, hors dossier de
+distribution. Ne supprimez pas le dossier initial ni son environnement virtuel. Une sauvegarde
+locale avant changement de version reste recommandée : le retour après utilisation d'une
+nouvelle version dépend de la compatibilité des migrations. La mise à jour ne contourne
+aucune politique Windows.

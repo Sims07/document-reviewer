@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+concurrency:
+  group: python-desktop-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -41,7 +44,7 @@ jobs:
       - run: python -m document_reviewer --smoke
       - name: Validate distribution from the archive
         run: |
-          python package_desktop.py dist
+          python package_desktop.py dist --build-number $env:GITHUB_RUN_NUMBER
           $archive = Get-Item dist/document-reviewer-python-*.zip
           Expand-Archive -Path $archive.FullName -DestinationPath "$env:RUNNER_TEMP/desktop-package"
           $package = Get-Item "$env:RUNNER_TEMP/desktop-package/document-reviewer-python-*"
@@ -60,3 +63,27 @@ jobs:
         with:
           name: python-coverage
           path: desktop/python/coverage.xml
+  publish-release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: desktop-windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: document-reviewer-python
+          path: dist
+      - name: Publish validated package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="desktop-build-${GITHUB_RUN_NUMBER}"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to replace its asset."
+            exit 1
+          fi
+          gh release create "$tag" dist/*.zip --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "Document Reviewer · build ${GITHUB_RUN_NUMBER}" \
+            --notes "Windows package validated by Python desktop CI." --latest

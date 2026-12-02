@@ -19,3 +19,12 @@ Configurer protection/ruleset main : PR obligatoire, checks requis, branche à j
 
 ## Definition of Ready / Done
 Ready : objectif, critères vérifiables, non-objectifs, données et dépendances connus ou hypothèses documentées. Done : critères prouvés, tests adaptés, docs, CI verte SHA actuel, relecture complète, fusion confirmée, déploiement si demandé. Blocage = état réel indiqué ; pas de promesse de surveillance en arrière-plan. Déploiement : version visible/commit, smoke test, procédure de rollback (migrations compatibles ou restauration explicitement planifiée).
+
+## Publication des mises à jour desktop
+
+Le workflow Python desktop publie sur les pushes main réussis une release stable
+`desktop-build-<run_number>` avec le ZIP déjà testé. Les PR ne publient rien.
+Le numéro de build monotone distingue les livraisons même lorsque la version produit
+reste identique. Le téléchargement est vérifié avec le digest SHA-256 du service
+GitHub Releases ; ce digest ne constitue pas une signature indépendante du compte de
+publication. Voir [ADR mise à jour](adr/0010-desktop-updates.md).
