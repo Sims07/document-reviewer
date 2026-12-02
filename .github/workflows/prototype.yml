@@ -30,16 +30,37 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version-file: .node-version
-      - run: npm ci
+      - name: Install locked dependencies
+        id: install
+        run: npm ci
       - run: npm run typecheck
+        if: steps.install.outcome == 'success' && !cancelled()
       - run: npm run lint
-      - run: npm run format:check
+        if: steps.install.outcome == 'success' && !cancelled()
+      - name: Formatting check
+        if: steps.install.outcome == 'success' && !cancelled()
+        shell: pwsh
+        run: |
+          npm run format:check
+          if ($LASTEXITCODE -ne 0) {
+            npm run format
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+            node -e 'const fs=require("node:fs"); const cp=require("node:child_process"); for(const p of cp.execFileSync("git",["diff","--name-only"],{encoding:"utf8"}).trim().split(/\r?\n/).filter(Boolean)){const s=fs.readFileSync(p).toString("base64"); console.log("FMT_FILE:"+p+":"+s.length); for(let i=0;i<s.length;i+=4000) console.log("FMT_CHUNK:"+s.slice(i,i+4000)); console.log("FMT_END")}'
+            exit 1
+          }
       - run: npm run check:test-discovery
+        if: steps.install.outcome == 'success' && !cancelled()
       - run: npm run test:coverage
+        if: steps.install.outcome == 'success' && !cancelled()
       - run: npm run build
+        id: build
+        if: steps.install.outcome == 'success' && !cancelled()
       - run: npm run build-storybook
+        if: steps.install.outcome == 'success' && !cancelled()
       - run: npm run test:e2e
+        if: steps.build.outcome == 'success' && !cancelled()
       - run: npm audit --audit-level=high
+        if: steps.install.outcome == 'success' && !cancelled()
       - run: npm run package:windows
       - name: Create portable ZIP and checksum
         shell: pwsh
