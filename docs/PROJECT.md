@@ -8,11 +8,11 @@ Statut : brouillon. Ne pas inventer les choix métier manquants.
 | Problème à résoudre | Relire un DAL Word en comparant ses ajouts ADR aux référentiels MegaOPEX et Confluence sans jongler entre les fenêtres. |
 | Utilisateurs et parcours prioritaires | Architecte logiciel : ouvrir le DAL et ses références, vérifier l’historique des ADR puis la conformité des ajouts ; suivi des contrôles dans une phase ultérieure. |
 | Résultats attendus / indicateurs | Prototype : trois sources consultables simultanément, authentification autorisée et fidélité documentaire à vérifier sur poste. |
-| MVP et exclusions explicites | Prototype : aperçu Word local, deux vues web isolées et navigateur de secours. Gestion des DAL, suivi, extraction et compagnon IA hors prototype. |
+| MVP et exclusions explicites | Prototype : aperçu Word local, navigateur professionnel par défaut et deux iframes optionnelles. Gestion des DAL, suivi, extraction et compagnon IA hors prototype. |
 | Données et classification | Données professionnelles confidentielles par défaut ; classification officielle à confirmer. |
 | Contraintes légales, sécurité et confidentialité | Aucun DAL/ADR réel ni URL interne dans GitHub ; local-first sur poste professionnel autorisé, aucun transfert externe non autorisé. Voir [sécurité](SECURITY_AND_OBSERVABILITY.md). |
-| Plateformes et navigateurs | Windows x64 prioritaire ; Electron évalué, non définitivement retenu ; navigateur professionnel approuvé en secours. |
-| Hébergement, offline et coûts | MVP sans backend distant ni télémétrie ; navigation réseau vers les sources autorisées. Installation et politique du poste à valider. |
+| Plateformes et navigateurs | PWA dans le navigateur professionnel (Edge prioritaire) ; Electron écarté après blocage SmartScreen. |
+| Hébergement, offline et coûts | MVP sans backend distant ni télémétrie ; navigation réseau vers les sources autorisées. Hébergement statique générique et politique du navigateur à valider. |
 | Responsabilités et validation | À renseigner |
 
 ## Modèle métier
@@ -24,5 +24,5 @@ Définir des objectifs mesurables adaptés : latence, volumes, disponibilité, a
 ## Choix initiaux
 Les standards du starter kit sont des propositions tant que ce cadrage et les ADR initiaux ne sont pas validés. Tracer les écarts et motifs. En cas de projet web simple, commencer avec un seul contexte métier et faire émerger les autres au besoin.
 
-## Étude de faisabilité Desktop
-Electron est un candidat, non une stack actée. Voir le [guide du prototype Windows](ELECTRON_PROTOTYPE_WINDOWS.md). Valider la compatibilité des sources et les politiques du poste avant de retenir la plateforme.
+## Plateforme PWA
+Voir [ADR-0002](adr/0002-pwa-platform.md) et [recette PWA](PWA_PROTOTYPE.md).

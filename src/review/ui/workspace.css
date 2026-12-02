@@ -94,3 +94,33 @@ h2 {
 .filename {
   overflow-wrap: anywhere;
 }
+
+.remote-frame,
+.document-content {
+  border: 0;
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  background: var(--ds-surface);
+}
+@media (max-width: 760px) {
+  main {
+    height: auto;
+    min-height: 100vh;
+    overflow: visible;
+  }
+  .app-header {
+    flex-wrap: wrap;
+  }
+  .workspace {
+    display: flex;
+    flex-direction: column;
+  }
+  .panel {
+    min-height: 480px;
+  }
+  .remote-frame,
+  .document-content {
+    min-height: 320px;
+  }
+}
