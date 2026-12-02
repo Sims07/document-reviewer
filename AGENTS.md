@@ -11,6 +11,12 @@ Ces règles s'appliquent aux humains et agents IA. Les conventions détaillées 
 - Aucun secret, donnée privée, fixture réelle ou transfert cloud non autorisé. Les logs et exports sont minimisés et expurgés. Les workflows PR ne disposent que des permissions nécessaires.
 - Ne pas introduire de fonctionnalité non demandée. Mettre à jour architecture, ADR, README et contrats touchés. Les risques, hypothèses et points non testés sont visibles dans la PR.
 
+## Confidentialité spécifique à Document Reviewer
+- Interdiction de publier des DAL, ADR, captures, exports, URL internes, identifiants, cookies, jetons ou chemins professionnels réels dans GitHub, y compris commits, branches, PR, issues, CI et releases. Utiliser uniquement des fixtures synthétiques et des URL réservées telles que `https://example.invalid`.
+- Stockage des documents, liens et relectures uniquement sur le poste professionnel autorisé, hors du dépôt et des dossiers synchronisés non autorisés. Aucun transfert vers un service externe, IA cloud ou télémétrie sans validation explicite et autorisation professionnelle.
+- Respecter les protections des sites et du poste ; ne jamais désactiver TLS, isolation, sandbox ou sécurité web pour faire fonctionner une intégration. Tests réels exclusivement sur le poste autorisé, sans publication de traces sensibles.
+- Appliquer les exigences détaillées dans [Sécurité et observabilité](docs/SECURITY_AND_OBSERVABILITY.md).
+
 ## Références
 - [Cadrage du projet](docs/PROJECT.md)
 - [Architecture](docs/ARCHITECTURE.md)
