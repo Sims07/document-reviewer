@@ -39,11 +39,13 @@ class SourcePanel(QWidget):
         smaller.setAccessibleName(f"Réduire le zoom {name}")
         larger.setAccessibleName(f"Agrandir le zoom {name}")
         go = QPushButton("Ouvrir")
-        for button in (back, forward, reload):
+        address_bar = QHBoxLayout()
+        address_bar.addWidget(self.address, 1)
+        address_bar.addWidget(go)
+        layout.addLayout(address_bar)
+        for button in (back, forward, reload, smaller, larger):
             bar.addWidget(button)
-        bar.addWidget(self.address, 1)
-        for button in (go, smaller, larger):
-            bar.addWidget(button)
+        bar.addStretch()
         layout.addLayout(bar)
         layout.addWidget(view, 1)
         layout.addWidget(self.message)

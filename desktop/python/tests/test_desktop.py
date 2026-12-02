@@ -120,6 +120,9 @@ def test_splitter_keyboard(workspace, qtbot):
     workspace.show()
     horizontal = workspace.findChildren(QSplitter)[0]
     handle = horizontal.handle(1)
+    low, high = horizontal.getRange(1)
+    assert high - low > 24
+    horizontal.setSizes([(low + high) // 2, horizontal.width() - (low + high) // 2])
     before = horizontal.sizes()
     qtbot.keyClick(handle, Qt.Key.Key_Right)
     assert horizontal.sizes()[0] > before[0]
