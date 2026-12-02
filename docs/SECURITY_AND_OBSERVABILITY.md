@@ -2,7 +2,7 @@
 
 ## Frontières desktop
 
-Le document et le PDF temporaire restent locaux. L’export COM est volontaire et soumis à autorisation sur le poste. Word ouvre une copie temporaire validée en lecture seule, avec macros d’ouverture désactivées et mise à jour des liens désactivée. Les champs Word, relations externes et objets actifs sont refusés pour cet essai. Les fichiers temporaires sont supprimés après utilisation normale. Le lecteur PDF est natif et l’aperçu DOCX alternatif extrait uniquement du texte.
+Le document et le PDF temporaire restent locaux. L’export COM est volontaire et soumis à autorisation sur le poste. Word ouvre le fichier original validé en lecture seule et conserve ses métadonnées de sécurité, avec macros d’ouverture désactivées et mise à jour des liens désactivée. Les champs Word, relations externes et objets actifs sont refusés pour cet essai. Les fichiers temporaires sont supprimés après utilisation normale. Le lecteur PDF est natif et l’aperçu DOCX alternatif extrait uniquement du texte.
 
 Chaque profil WebEngine en mémoire limite ses requêtes et navigations à des origines HTTPS approuvées, saisies à chaque session. Un panneau peut conserver les origines autorisées précédemment jusqu’à la fermeture pour gérer son historique. Les permissions, certificats TLS invalides, certificats client, téléchargements, sélecteurs de fichiers et fenêtres secondaires sont refusés. Aucun pont WebChannel n’est installé. Les politiques système et web restent actives. Les messages et diagnostics applicatifs ne contiennent ni chemin, ni URL, ni jeton.
 

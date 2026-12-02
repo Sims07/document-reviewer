@@ -76,3 +76,55 @@ def test_word_input_rejects_fields(tmp_path: Path) -> None:
     source = synthetic_docx(tmp_path / "synthetic.docx", "<w:fldSimple/>")
     with pytest.raises(DocumentError, match="champs"):
         validate_word_input(source.read_bytes())
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_word_com_read_only_and_cleanup(tmp_path, monkeypatch, fail):
+    import sys
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from document_reviewer.review_workspace import adapters
+
+    source = synthetic_docx(tmp_path / "synthetic.docx")
+    destination = tmp_path / "output.pdf"
+    word = Mock()
+    word.AutomationSecurity = 2
+    word.Options.UpdateLinksAtOpen = True
+    document = word.Documents.Open.return_value
+
+    def export(path, format_id):
+        assert word.AutomationSecurity == 3
+        assert word.Options.UpdateLinksAtOpen is False
+        assert (path, format_id) == (str(destination), 17)
+        if fail:
+            raise RuntimeError("synthetic Word failure")
+
+    document.ExportAsFixedFormat.side_effect = export
+    windows = SimpleNamespace(
+        GENERIC_READ=1,
+        FILE_SHARE_READ=2,
+        OPEN_EXISTING=3,
+        FILE_ATTRIBUTE_NORMAL=4,
+    )
+    com = Mock()
+    files = Mock()
+    files.GetDriveType.return_value = 3
+    monkeypatch.setattr(adapters, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setitem(sys.modules, "pythoncom", com)
+    monkeypatch.setitem(sys.modules, "win32file", files)
+    monkeypatch.setitem(sys.modules, "win32con", windows)
+    monkeypatch.setitem(sys.modules, "win32com.client", SimpleNamespace(DispatchEx=lambda _: word))
+    converter = adapters.WordComConverter()
+    if fail:
+        with pytest.raises(DocumentError, match="Export Word indisponible"):
+            converter.convert(source, destination)
+    else:
+        converter.convert(source, destination)
+    word.Documents.Open.assert_called_once_with(str(source), ReadOnly=True, AddToRecentFiles=False)
+    assert word.AutomationSecurity == 2
+    assert word.Options.UpdateLinksAtOpen is True
+    document.Close.assert_called_once_with(SaveChanges=0)
+    word.Quit.assert_called_once_with(SaveChanges=0)
+    com.CoUninitialize.assert_called_once_with()
+    files.CreateFile.return_value.Close.assert_called_once_with()

@@ -11,6 +11,7 @@ from .ports import DocumentError
 
 _WORD_NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 _MAX_XML = 16 * 1024 * 1024
+_DRIVE_FIXED = 3
 _INVALID_DOCX = (
     OSError,
     KeyError,
@@ -74,39 +75,52 @@ class WordComConverter:
     def convert(self, source: Path, destination: Path) -> None:
         if sys.platform != "win32":
             raise DocumentError("Word Desktop est requis sous Windows.")
-        content = read_limited(source)
-        validate_word_input(content)
-        snapshot = destination.with_suffix(".docx")
-        # A local copy binds the file opened by Word to the bytes just validated.
         try:
             import pythoncom
+            import win32con
             import win32file
             from win32com.client import DispatchEx
 
-            if win32file.GetDriveType(str(destination.anchor)) != 3:  # DRIVE_FIXED
+            if win32file.GetDriveType(str(destination.anchor)) != _DRIVE_FIXED:
                 raise DocumentError("Le dossier temporaire doit être sur un disque local.")
-            snapshot.write_bytes(content)
-            pythoncom.CoInitialize()
+            # Keep the original file and its security metadata. Deny writes and
+            # replacement between validation and the read-only COM operation.
+            lock = win32file.CreateFile(
+                str(source),
+                win32con.GENERIC_READ,
+                win32con.FILE_SHARE_READ,
+                None,
+                win32con.OPEN_EXISTING,
+                win32con.FILE_ATTRIBUTE_NORMAL,
+                None,
+            )
             try:
-                word = DispatchEx("Word.Application")
+                validate_word_input(read_limited(source))
+                pythoncom.CoInitialize()
                 try:
-                    word.AutomationSecurity = 3  # msoAutomationSecurityForceDisable
-                    previous = word.Options.UpdateLinksAtOpen
+                    word = DispatchEx("Word.Application")
                     try:
-                        word.Options.UpdateLinksAtOpen = False
-                        document = word.Documents.Open(
-                            str(snapshot), ReadOnly=True, AddToRecentFiles=False
-                        )
+                        previous_security = word.AutomationSecurity
+                        previous_links = word.Options.UpdateLinksAtOpen
                         try:
-                            document.ExportAsFixedFormat(str(destination), 17)
+                            word.AutomationSecurity = 3  # msoAutomationSecurityForceDisable
+                            word.Options.UpdateLinksAtOpen = False
+                            document = word.Documents.Open(
+                                str(source), ReadOnly=True, AddToRecentFiles=False
+                            )
+                            try:
+                                document.ExportAsFixedFormat(str(destination), 17)
+                            finally:
+                                document.Close(SaveChanges=0)
                         finally:
-                            document.Close(SaveChanges=0)
+                            word.Options.UpdateLinksAtOpen = previous_links
+                            word.AutomationSecurity = previous_security
                     finally:
-                        word.Options.UpdateLinksAtOpen = previous
+                        word.Quit(SaveChanges=0)
                 finally:
-                    word.Quit(SaveChanges=0)
+                    pythoncom.CoUninitialize()
             finally:
-                pythoncom.CoUninitialize()
+                lock.Close()
         except DocumentError:
             raise
         except Exception as error:

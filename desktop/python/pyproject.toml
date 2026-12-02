@@ -15,7 +15,7 @@ python_version = "3.11"
 strict = true
 
 [[tool.mypy.overrides]]
-module = ["pythoncom", "win32file", "win32com.*"]
+module = ["pythoncom", "win32file", "win32con", "win32com.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
