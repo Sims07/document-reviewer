@@ -1,0 +1,17 @@
+# Livraison, GitHub et CI/CD
+
+## Flux
+1. Cadrer critères, non-objectifs, données, architecture et risques ; découper si utile en lots testables et fusionnables indépendamment.
+2. Lire l'état actuel de main et PR ouvertes. Créer branche courte depuis base à jour. Éviter collisions entre lots parallèles ; coordonner fichiers communs.
+3. Implémenter code + tests + doc ; commits lisibles. Exécuter contrôles accessibles localement, ouvrir PR avec critères et preuves. Ne pas commiter secrets, artefacts ou données réelles.
+4. Contrôler tous les checks requis sur le SHA HEAD actuel, et non le vert d'un ancien commit. Si checks absents/en cours/échoués, lire logs, corriger et relancer. Aucun contournement, aucun faux vert.
+5. Après vert, relire diff complet (métier, dépendances, tests, UX, sécurité, performance, documentation). Toute modification invalide le vert précédent : retour au point 4. Vérifier conflits et revue requise ; ne pas se substituer à une approbation indépendante obligatoire.
+6. Fusion autorisée pour les réalisations demandées après validation complète ; mode squash par défaut si accepté par le dépôt, sinon politique GitHub. Vérifier HEAD avant fusion, statut réellement merged et, si demandé, déploiement + smoke test. Aucun push direct main. Les migrations destructives, coûts, exposition de données et changements hors périmètre nécessitent accord spécifique.
+
+## Pipeline cible
+PR : checkout, Node fixé, npm ci, format/lint, typecheck, discovery, architecture, tests et couverture, build, Storybook si UI, E2E Chromium/WebKit et sécurité. Publier rapports, traces et captures même si échec (sans données sensibles). Préférer réutiliser les résultats de tests plutôt que trois exécutions identiques. Jobs/checks nommés de façon stable ; aucune étape obligatoire `continue-on-error`. Rejouer sur main si nécessaire ; déploiement uniquement sur main validée, artefact buildé et versionné, environnement protégé si requis. Aucun commit de badge automatique sur main : publier métriques en artefact ou service approuvé.
+
+Configurer protection/ruleset main : PR obligatoire, checks requis, branche à jour ou merge queue selon concurrence, interdiction force push/suppression, permissions minimales. Si droits admin absents, documenter configuration manuelle et ne pas simuler l'activation. Éviter les workflows ignorés par filtre de chemins lorsqu'un check est requis. Distinguer statut CI PR et statut de déploiement.
+
+## Definition of Ready / Done
+Ready : objectif, critères vérifiables, non-objectifs, données et dépendances connus ou hypothèses documentées. Done : critères prouvés, tests adaptés, docs, CI verte SHA actuel, relecture complète, fusion confirmée, déploiement si demandé. Blocage = état réel indiqué ; pas de promesse de surveillance en arrière-plan. Déploiement : version visible/commit, smoke test, procédure de rollback (migrations compatibles ou restauration explicitement planifiée).

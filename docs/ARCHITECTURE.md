@@ -1,0 +1,41 @@
+# Architecture — DDD et ports/adaptateurs
+
+## Principes
+Monolithe modulaire par défaut ; DDD stratégique pour découvrir les bounded contexts, langage ubiquitaire, invariants et relations. Utiliser entités, value objects et agrégats uniquement quand ils clarifient le modèle. Aucun découpage par technologie seul. Les frontières suivent les responsabilités métier ; ne pas créer un contexte par écran ou par table.
+
+```text
+src/
+  main.tsx                    # composition root, assemblage des dépendances
+  shell/                      # navigation, orchestration inter-contextes
+  <bounded-context>/
+    domain/                   # règles, invariants, objets métier purs
+    application/              # cas d'usage, orchestration métier
+    ports/                    # contrats d'entrée/sortie, types indépendants
+    adapters/                 # HTTP, stockage, fournisseurs, mapping
+    ui/                       # présentation, événements, état de vue
+    api/index.ts              # façade publique, types/événements stables
+  shared/                     # primitives véritablement transversales
+    ui/design-system/
+    domain/                   # petit shared kernel si justifié
+    adapters/                 # technique mutualisée sans logique métier
+```
+
+Ne créer que les dossiers utiles. Les adaptateurs entrants UI appellent les cas d'usage ; les sorties concrètes sont injectées.
+
+| Couche | Dépendances internes autorisées |
+|---|---|
+| domain | domain propre et noyau pur partagé |
+| ports | domain, ports propres |
+| application | domain, ports, application propre |
+| adapters | domain, ports, utilitaires techniques ; pas d'UI ni d'implémentation applicative |
+| ui | API/cas d'usage/ports d'entrée, types métier, Design System ; pas d'adaptateur concret |
+| api | contrats et cas d'usage qu'elle expose ; pas d'UI ni d'adaptateurs concrets |
+| composition root | assemblage de toutes les couches, pas de règles métier |
+
+Entre contextes : importer uniquement l'API publique de l'autre contexte, même pour les types. L'intégration inter-contexte se fait dans le shell ou via un port et un adaptateur dédié ; le domaine reste indépendant. Éviter cycles, accès directs aux données d'autrui, objets partagés mutables. Les événements décrivent un fait accompli, sont typés/versionnés lorsque nécessaire et ont un consommateur explicite. Documenter synchronisme, gestion d'erreur et idempotence si pertinente.
+
+## Contrôles automatisés
+Scanner tous les fichiers source, résoudre imports relatifs/alias, imports de types, réexports et imports dynamiques statiques. Utiliser AST TypeScript ou outil de graphe adapté plutôt qu'une simple regex sur quelques fichiers. Refuser les imports interdits, cycles, API navigateur/React dans le domaine, dépendances transversales privées. Les exceptions sont explicites, documentées et testées ; pas d'exclusion générale. Tester le contrôleur lui-même sur cas permis/interdits. Les tests fonctionnels ne sont pas des tests d'architecture.
+
+## Décisions et évolutions
+ADR pour stack, frontière métier, stockage, sécurité, contrats externes et décisions difficiles à inverser. Documenter contexte, options, conséquences, tests et migration. Toute évolution d'API ou de schéma traite compatibilité, données existantes et restauration. Pas de framework de médiation, bus ou microservice sans besoin démontré.

@@ -1,0 +1,19 @@
+# Design System et contrat UX
+
+## Fondations
+Définir palette, typographie, spacing, rayons, élévation, focus, motion, états sémantiques, thème initial et direction visuelle selon le produit. Tokens CSS sémantiques centralisés (`--ds-*`), composants partagés : Button, Field, TextInput, TextArea, Select, Checkbox, Switch, Alert, Progress, Dialog selon besoin. Le métier compose et gère le layout, ne redéfinit pas les contrôles. Pas de couleur brute hors fondations (sauf données métier documentées). Aucun thème sombre automatique ou nouveau thème sans demande et ADR/lot adapté. Ne pas recopier la palette Atelier de Companion.
+
+## Accessibilité et ergonomie
+Objectif WCAG 2.2 AA pour les interfaces web ; contraste texte normal >= 4,5:1, grand texte et composants non textuels concernés >= 3:1 ; focus visible, clavier, labels et erreurs associés, cibles adaptées (44 px visés pour contrôles usuels), zoom et responsive. Ne pas utiliser la couleur seule. Respecter reduced motion et forced colors. Préférer les contrôles natifs. Switch actif immédiatement reconnaissable par couleur, position et état accessible ; disabled distinct. Hiérarchie des actions, pas de lien discret pour action principale.
+
+## Contrat pour toute action asynchrone
+- Avant : action repérable, libellé précis, conditions et validation claires.
+- Dès le clic : état en cours immédiat, empêcher doublons, désactiver seulement les actions incompatibles.
+- Pendant : afficher étape connue, durée mesurée si utile, progression uniquement mesurée ; aucun pourcentage fictif. Statut annoncé via role=status ; erreurs via alert selon besoin.
+- Interruption : proposer annulation quand possible, propager AbortSignal, ignorer réponse tardive, préserver données validées. Documenter si opération serveur non annulable.
+- Fin : succès exploitable ; erreur compréhensible, réessai sûr, données conservées. Pour écriture, éviter doublons/idempotence.
+- Navigation : état long dans service/store approprié, pas exclusivement dans composant démontable ; retour à la tâche identifiable. Ne pas promettre persistance après fermeture du navigateur sans preuve.
+- Tests : lancement, double clic, réussite, erreur, annulation et navigation pour tâches longues ; vérifier clavier et statuts accessibles.
+
+## Storybook et régression
+Stories des composants et variantes significatives (actif, disabled, erreur, loading), vrais styles dans le même ordre de cascade que l'app. Données synthétiques, pas de réseau. Build Storybook en CI. Tests composants et E2E desktop/mobile des parcours critiques ; captures/trace sur échec. Captures seules = preuves, pas comparaison visuelle automatique ; si snapshots retenus, baselines versionnées, environnement stable et revue des changements. Un changement UI inclut les stories et tests concernés. Vérifier le rendu réel, pas seulement la présence de CSS.
