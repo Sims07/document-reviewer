@@ -1,4 +1,5 @@
 from pathlib import Path
+from uuid import UUID
 from zipfile import ZipFile
 
 import pytest
@@ -8,6 +9,9 @@ from PySide6.QtWebEngineCore import QWebEnginePage
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QSplitter
 
+from document_reviewer.review_campaign.adapters import LocalDocumentInspector, SQLiteCampaignStore
+from document_reviewer.review_campaign.application import CampaignService
+from document_reviewer.review_workspace.adapters import SQLiteReferenceCatalog
 from document_reviewer.review_workspace.browser import SourcePage
 from document_reviewer.review_workspace.docx_ui import PreviewPage, preview_resource_allowed
 from document_reviewer.review_workspace.navigation import origin
@@ -85,6 +89,18 @@ def test_source_panel_error_and_zoom(workspace):
     assert panel.view.zoomFactor() == 2.5
 
 
+def test_switching_document_clears_previous_reference(workspace):
+    panel = workspace.sources["megaopex"]
+    first, second = UUID(int=1), UUID(int=2)
+    panel.select_item(first, "https://example.invalid/dal/one")
+    assert panel.item_id == first
+    panel.select_item(second, None)
+    assert panel.item_id == second
+    assert panel.address.text() == ""
+    assert panel.view.url().toString() == "about:blank"
+    assert not panel.view.history().canGoBack()
+
+
 def write_pdf(path: Path) -> None:
     writer = QPdfWriter(str(path))
     painter = QPainter(writer)
@@ -115,6 +131,50 @@ def test_reader_repositions_and_selects_text(workspace, qtbot, tmp_path):
     assert reader.text.toPlainText() == "DAL synthétique"
 
 
+def test_workspace_restores_selected_campaign_and_dal(qtbot, tmp_path):
+    database = tmp_path / "reviews.sqlite3"
+
+    class NoReferences:
+        def references(self, item_id):
+            return None, None
+
+    service = CampaignService(
+        SQLiteCampaignStore(database), NoReferences(), LocalDocumentInspector()
+    )
+    product = service.create_product("Produit synthétique")
+    version = service.create_version(product.product_id, "2.0")
+    campaign = service.create_campaign(version.version_id, "Reprise après fermeture")
+    source = synthetic_docx(tmp_path / "dal-synthetique.docx")
+    item = service.import_documents(campaign.campaign_id, [source])[0]
+    service.save_selection(campaign.campaign_id, item.item_id)
+    references = SQLiteReferenceCatalog(database)
+    references.save_reference(
+        "megaopex", item.item_id, "https://example.invalid/catalogue/dal", "DAL"
+    )
+    references.save_reference("confluence", item.item_id, "https://example.invalid/wiki/dal", "DAL")
+
+    owner = QObject()
+    window = Workspace(owner, database)
+    qtbot.addWidget(window)
+    window.show()
+    qtbot.waitUntil(lambda: window.current_id == item.item_id)
+    qtbot.waitUntil(lambda: window.document.job is None)
+    assert window.stack.currentIndex() == 1
+    assert window.current_selection is not None
+    assert window.current_selection.revision_id == item.revision.revision_id
+    assert "Reprise après fermeture" in window.navigation_label.text()
+    assert window.sources["megaopex"].address.text() == "https://example.invalid/catalogue/dal"
+    assert window.sources["confluence"].address.text() == "https://example.invalid/wiki/dal"
+    assert window.reader.text.toPlainText() == "DAL synthétique"
+    for source_panel in window.sources.values():
+        source_panel.view.stop()
+    window.destroy()
+    from shiboken6 import delete
+
+    delete(window)
+    delete(owner)
+
+
 def test_package_is_reproducible(tmp_path):
     first = build(tmp_path / "one")
     second = build(tmp_path / "two")
@@ -133,6 +193,7 @@ def test_package_is_reproducible(tmp_path):
 
 
 def test_splitter_keyboard(workspace, qtbot):
+    workspace.stack.setCurrentIndex(1)
     workspace.show()
     horizontal = workspace.findChildren(QSplitter)[0]
     handle = horizontal.handle(1)
