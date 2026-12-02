@@ -1,8 +1,11 @@
 import sqlite3
 import sys
-from contextlib import closing
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
+from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
+from urllib.parse import urlsplit
 from uuid import UUID
 from zipfile import BadZipFile, ZipFile
 
@@ -11,7 +14,7 @@ from defusedxml.ElementTree import fromstring
 
 from .local_file import read_limited
 from .navigation import stable_reference
-from .ports import DocumentError
+from .ports import DocumentError, ReferenceStorageError
 
 _WORD_NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 _MAX_XML = 16 * 1024 * 1024
@@ -28,40 +31,51 @@ _INVALID_DOCX = (
 
 
 class SQLiteReferenceCatalog:
-    """Persistence owned by review_workspace; it stores only confirmed stable URLs."""
+    """Local storage for confirmed references and explicitly approved source origins."""
 
     def __init__(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         self.path = path
         with closing(sqlite3.connect(path)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
             db.execute("CREATE TABLE IF NOT EXISTS workspace_schema (version INTEGER NOT NULL)")
             row = db.execute("SELECT version FROM workspace_schema LIMIT 1").fetchone()
             if row is None:
                 db.execute("INSERT INTO workspace_schema VALUES (0)")
                 row = (0,)
-            if row[0] > 1:
+            if row[0] > 2:
                 raise RuntimeError("La base de relecture provient d’une version plus récente.")
             if row[0] < 1:
-                db.executescript("""BEGIN IMMEDIATE;
-                    CREATE TABLE review_references (
+                db.execute("""CREATE TABLE review_references (
                       item_id TEXT NOT NULL,
                       kind TEXT NOT NULL CHECK(kind IN ('megaopex','confluence')),
                       url TEXT NOT NULL, label TEXT NOT NULL, updated_at TEXT NOT NULL,
-                      PRIMARY KEY(item_id, kind));
-                    UPDATE workspace_schema SET version=1;
-                    """)
+                      PRIMARY KEY(item_id, kind))""")
+            if row[0] < 2:
+                db.execute("""CREATE TABLE source_origins (
+                    kind TEXT NOT NULL CHECK(kind IN ('megaopex','confluence')),
+                    host TEXT NOT NULL, port INTEGER NOT NULL,
+                    PRIMARY KEY(kind, host, port))""")
+                db.execute("UPDATE workspace_schema SET version=2")
 
-    def save_reference(self, kind: str, item_id: UUID, url: str, label: str) -> None:
+    @contextmanager
+    def _transaction(self) -> Iterator[sqlite3.Connection]:
+        try:
+            with closing(sqlite3.connect(self.path, timeout=0.25)) as db, db:
+                yield db
+        except sqlite3.Error:
+            raise ReferenceStorageError(
+                "Opération impossible sur les références locales."
+            ) from None
+
+    def save_reference(
+        self, kind: str, item_id: UUID, url: str, label: str, *, confirmed: bool = False
+    ) -> None:
         if kind not in {"megaopex", "confluence"}:
             raise ValueError("Type de référence inconnu.")
-        safe_url = stable_reference(url)
-        from urllib.parse import urlsplit
-
-        parsed = urlsplit(safe_url)
-        safe_label = f"{parsed.hostname}{parsed.path}"[:200]
-        from datetime import UTC, datetime
-
-        with closing(sqlite3.connect(self.path)) as db, db:
+        safe_url = stable_reference(url, confirmed=confirmed)
+        safe_label = urlsplit(safe_url).hostname
+        with self._transaction() as db:
             db.execute(
                 """INSERT INTO review_references VALUES(?,?,?,?,?)
                 ON CONFLICT(item_id,kind) DO UPDATE SET url=excluded.url,label=excluded.label,
@@ -76,19 +90,31 @@ class SQLiteReferenceCatalog:
             )
 
     def remove_reference(self, kind: str, item_id: UUID) -> None:
-        with closing(sqlite3.connect(self.path)) as db, db:
+        with self._transaction() as db:
             db.execute(
                 "DELETE FROM review_references WHERE item_id=? AND kind=?", (str(item_id), kind)
             )
 
     def references(self, item_id: UUID) -> tuple[str | None, str | None]:
-        with closing(sqlite3.connect(self.path)) as db, db:
+        with self._transaction() as db:
             rows = dict(
                 db.execute(
                     "SELECT kind,url FROM review_references WHERE item_id=?", (str(item_id),)
                 ).fetchall()
             )
         return rows.get("megaopex"), rows.get("confluence")
+
+    def source_origins(self, kind: str) -> set[tuple[str, int]]:
+        with self._transaction() as db:
+            return set(db.execute("SELECT host, port FROM source_origins WHERE kind=?", (kind,)))
+
+    def save_source_origins(self, kind: str, origins: set[tuple[str, int]]) -> None:
+        with self._transaction() as db:
+            db.execute("DELETE FROM source_origins WHERE kind=?", (kind,))
+            db.executemany(
+                "INSERT INTO source_origins VALUES(?,?,?)",
+                ((kind, host, port) for host, port in origins),
+            )
 
 
 def read_docx_text(source: Path) -> str:

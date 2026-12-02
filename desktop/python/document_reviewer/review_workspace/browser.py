@@ -22,6 +22,9 @@ class OriginPolicy:
     def add(self, origins: set[tuple[str, int]]) -> None:
         self.allowed = self.allowed.union(origins)
 
+    def replace(self, origins: set[tuple[str, int]]) -> None:
+        self.allowed = frozenset(origins)
+
     def permits(self, url: QUrl) -> bool:
         try:
             return (
@@ -55,7 +58,6 @@ class SourcePage(QWebEnginePage):
         self.fileSystemAccessRequested.connect(lambda request: request.reject())
         self.fullScreenRequested.connect(lambda request: request.reject())
         self.selectClientCertificate.connect(lambda selection: selection.selectNone())
-        self.profile().downloadRequested.connect(lambda download: download.cancel())
         settings = self.settings()
         for attribute in (
             QWebEngineSettings.WebAttribute.JavascriptCanOpenWindows,
@@ -71,6 +73,9 @@ class SourcePage(QWebEnginePage):
         settings.setUnknownUrlSchemePolicy(
             QWebEngineSettings.UnknownUrlSchemePolicy.DisallowUnknownUrlSchemes
         )
+
+    def fresh_page(self, view: QWebEngineView) -> "SourcePage":
+        return SourcePage(self.profile(), view, self.policy)
 
     def acceptNavigationRequest(
         self, url: QUrl | str, navigation_type: QWebEnginePage.NavigationType, is_main_frame: bool
@@ -95,6 +100,7 @@ def create_browser(owner: QObject) -> tuple[QWebEngineView, SourcePage, OriginPo
     view = QWebEngineView()
     policy = OriginPolicy()
     profile = QWebEngineProfile(owner)
+    profile.downloadRequested.connect(lambda download: download.cancel())
     profile.setHttpCacheType(QWebEngineProfile.HttpCacheType.MemoryHttpCache)
     profile.setUrlRequestInterceptor(Interceptor(policy, profile))
     page = SourcePage(profile, view, policy)

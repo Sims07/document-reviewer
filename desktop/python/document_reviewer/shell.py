@@ -1,9 +1,10 @@
 """Desktop composition root for campaigns and the three-pane review workspace."""
 
+from functools import partial
 from pathlib import Path
 from uuid import UUID
 
-from PySide6.QtCore import QObject, QStandardPaths, Qt, QTimer
+from PySide6.QtCore import QObject, QSignalBlocker, QStandardPaths, Qt, QTimer
 from PySide6.QtGui import QAction, QCloseEvent
 from PySide6.QtWidgets import (
     QDockWidget,
@@ -37,6 +38,7 @@ from .review_workspace.browser import create_browser
 from .review_workspace.document_ui import DocumentPanel
 from .review_workspace.docx_ui import DocxPreview
 from .review_workspace.pdf_ui import QtDocumentReader
+from .review_workspace.ports import ReferenceStorageError
 from .review_workspace.source_ui import SourcePanel
 
 
@@ -76,16 +78,16 @@ class Workspace(QMainWindow):
         vertical = splitter(Qt.Orientation.Vertical)
         self.sources: dict[str, SourcePanel] = {}
         for name, kind in (("MegaOPEX", "megaopex"), ("Confluence", "confluence")):
-            view, browser_page, policy = create_browser(profiles)
+            view, browser_page, _ = create_browser(profiles)
             panel = SourcePanel(
                 name,
                 kind,
                 view,
-                policy.add,
-                self.references.save_reference,
-                self.references.remove_reference,
+                browser_page,
+                self.references,
+                self.references.source_origins(kind),
+                partial(self.references.save_source_origins, kind),
             )
-            browser_page.blocked.connect(panel.navigation_blocked)
             vertical.addWidget(panel)
             self.sources[kind] = panel
         horizontal.addWidget(self.document)
@@ -94,6 +96,8 @@ class Workspace(QMainWindow):
         vertical.setSizes([450, 450])
 
         self.current_id: UUID | None = None
+        self.pending_item: UUID | None = None
+        self.document.idle.connect(self._open_pending_item)
         self.current_selection: DocumentSelection | None = None
         self.current_campaign: CampaignId | None = None
         self.findings_dock: QDockWidget | None = None
@@ -161,9 +165,14 @@ class Workspace(QMainWindow):
             None,
         )
         if version is not None:
-            self.home.product.setCurrentIndex(self.home.product.findData(str(version.product_id)))
-            self.home.version.setCurrentIndex(self.home.version.findData(str(version.version_id)))
-            self.home.campaign.setCurrentIndex(self.home.campaign.findData(str(campaign_id)))
+            with QSignalBlocker(self.home):
+                self.home.product.setCurrentIndex(
+                    self.home.product.findData(str(version.product_id))
+                )
+                self.home.version.setCurrentIndex(
+                    self.home.version.findData(str(version.version_id))
+                )
+                self.home.campaign.setCurrentIndex(self.home.campaign.findData(str(campaign_id)))
         if item_id is not None:
             try:
                 self.campaigns.get_item(item_id)
@@ -179,7 +188,17 @@ class Workspace(QMainWindow):
                     "error",
                 )
 
+    def _open_pending_item(self) -> None:
+        item_id, self.pending_item = self.pending_item, None
+        if item_id is not None:
+            self.open_item(item_id)
+
     def open_item(self, item_id: UUID) -> None:
+        if self.document.job is not None or self.document.preview_pending:
+            self.pending_item = item_id
+            status(self.message, "Ouverture du DAL demandé dès la fin du chargement…")
+            return
+        status(self.message, "")
         try:
             item = self.campaigns.get_item(item_id)
         except ValueError as error:
@@ -233,13 +252,20 @@ class Workspace(QMainWindow):
         self.document.load(path, self.document.word_export.isChecked())
         if self.review_findings is not None:
             self.attach_review_findings(item.campaign_id, item.dal_id)
-        megaopex, confluence = self.references.references(item_id)
-        self.sources["megaopex"].select_item(item_id, megaopex)
-        self.sources["confluence"].select_item(item_id, confluence)
+        try:
+            megaopex, confluence = self.references.references(item_id)
+        except ReferenceStorageError:
+            for source in self.sources.values():
+                source.clear_item()
+            status(self.message, "Impossible de lire les références. Rouvrez ce DAL.", "error")
+        else:
+            self.sources["megaopex"].select_item(item_id, megaopex)
+            self.sources["confluence"].select_item(item_id, confluence)
         self.stack.setCurrentIndex(1)
         self._update_actions(item.status)
 
     def show_home(self) -> None:
+        self.pending_item = None
         if self.findings_dock is not None:
             self.findings_dock.hide()
         for source in self.sources.values():
@@ -286,8 +312,8 @@ class Workspace(QMainWindow):
 
     def reopen_current(self) -> None:
         if self.current_id is not None:
-            item = self.campaigns.set_status(self.current_id, False)
-            self._update_actions(item.status)
+            self.campaigns.set_status(self.current_id, False)
+            self.open_item(self.current_id)
             self.home.refresh_table()
 
     def _update_actions(self, state: ReviewStatus | None = None) -> None:
