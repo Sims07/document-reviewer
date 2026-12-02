@@ -1,0 +1,113 @@
+import sys
+from io import BytesIO
+from pathlib import Path
+from zipfile import BadZipFile, ZipFile
+
+from defusedxml.common import DefusedXmlException
+from defusedxml.ElementTree import fromstring
+
+from .local_file import read_limited
+from .ports import DocumentError
+
+_WORD_NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+_MAX_XML = 16 * 1024 * 1024
+_INVALID_DOCX = (
+    OSError,
+    KeyError,
+    BadZipFile,
+    ValueError,
+    SyntaxError,
+    RuntimeError,
+    DefusedXmlException,
+)
+
+
+def read_docx_text(source: Path) -> str:
+    """Read body paragraphs without resolving any external resource."""
+    try:
+        with (
+            ZipFile(BytesIO(read_limited(source))) as archive,
+            archive.open("word/document.xml") as body,
+        ):
+            data = body.read(_MAX_XML + 1)
+        if len(data) > _MAX_XML:
+            raise DocumentError("Le contenu du document dépasse la limite de lecture.")
+        root = fromstring(data, forbid_dtd=True)
+    except _INVALID_DOCX as error:
+        raise DocumentError("DOCX illisible.") from error
+    return "\n".join(
+        "".join(part.text or "" for part in paragraph.iter(f"{_WORD_NS}t"))
+        for paragraph in root.iter(f"{_WORD_NS}p")
+    )
+
+
+def validate_word_input(content: bytes) -> None:
+    """Restrict the experimental Word export to passive DOCX packages."""
+    try:
+        with ZipFile(BytesIO(content)) as archive:
+            names = archive.namelist()
+            if "word/document.xml" not in names or "[Content_Types].xml" not in names:
+                raise DocumentError("Le fichier ne contient pas un document Word valide.")
+            members = archive.infolist()
+            if sum(member.file_size for member in members) > 128 * 1024 * 1024:
+                raise DocumentError("Le document décompressé dépasse la limite de lecture.")
+            for member in members:
+                name = member.filename.lower()
+                if any(part in name for part in ("/embeddings/", "/activex/", "vbaproject")):
+                    raise DocumentError("Le document contient des objets actifs ou incorporés.")
+                if not name.endswith((".rels", ".xml")):
+                    continue
+                if member.file_size > _MAX_XML:
+                    raise DocumentError("Composant DOCX trop volumineux.")
+                xml = fromstring(archive.read(member), forbid_dtd=True)
+                if any(
+                    element.get("TargetMode", "").lower() == "external"
+                    or element.tag.rsplit("}", 1)[-1] in {"instrText", "fldSimple"}
+                    for element in xml.iter()
+                ):
+                    raise DocumentError("Le document contient des champs ou liens externes.")
+    except _INVALID_DOCX as error:
+        raise DocumentError("DOCX illisible.") from error
+
+
+class WordComConverter:
+    def convert(self, source: Path, destination: Path) -> None:
+        if sys.platform != "win32":
+            raise DocumentError("Word Desktop est requis sous Windows.")
+        content = read_limited(source)
+        validate_word_input(content)
+        snapshot = destination.with_suffix(".docx")
+        # A local copy binds the file opened by Word to the bytes just validated.
+        try:
+            import pythoncom
+            import win32file
+            from win32com.client import DispatchEx
+
+            if win32file.GetDriveType(str(destination.anchor)) != 3:  # DRIVE_FIXED
+                raise DocumentError("Le dossier temporaire doit être sur un disque local.")
+            snapshot.write_bytes(content)
+            pythoncom.CoInitialize()
+            try:
+                word = DispatchEx("Word.Application")
+                try:
+                    word.AutomationSecurity = 3  # msoAutomationSecurityForceDisable
+                    previous = word.Options.UpdateLinksAtOpen
+                    try:
+                        word.Options.UpdateLinksAtOpen = False
+                        document = word.Documents.Open(
+                            str(snapshot), ReadOnly=True, AddToRecentFiles=False
+                        )
+                        try:
+                            document.ExportAsFixedFormat(str(destination), 17)
+                        finally:
+                            document.Close(SaveChanges=0)
+                    finally:
+                        word.Options.UpdateLinksAtOpen = previous
+                finally:
+                    word.Quit(SaveChanges=0)
+            finally:
+                pythoncom.CoUninitialize()
+        except DocumentError:
+            raise
+        except Exception as error:
+            raise DocumentError("Export Word indisponible sur ce poste.") from error

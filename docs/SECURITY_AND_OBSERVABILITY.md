@@ -1,5 +1,11 @@
 # Sécurité, confidentialité, résilience et observabilité
 
+## Frontières desktop
+
+Le document et le PDF temporaire restent locaux. L’export COM est volontaire et soumis à autorisation sur le poste. Word ouvre une copie temporaire validée en lecture seule, avec macros d’ouverture désactivées et mise à jour des liens désactivée. Les champs Word, relations externes et objets actifs sont refusés pour cet essai. Les fichiers temporaires sont supprimés après utilisation normale. Le lecteur PDF est natif et l’aperçu DOCX alternatif extrait uniquement du texte.
+
+Chaque profil WebEngine en mémoire limite ses requêtes et navigations à des origines HTTPS approuvées, saisies à chaque session. Un panneau peut conserver les origines autorisées précédemment jusqu’à la fermeture pour gérer son historique. Les permissions, certificats TLS invalides, certificats client, téléchargements, sélecteurs de fichiers et fenêtres secondaires sont refusés. Aucun pont WebChannel n’est installé. Les politiques système et web restent actives. Les messages et diagnostics applicatifs ne contiennent ni chemin, ni URL, ni jeton.
+
 ## Sécurité by design
 Classer les données, documenter flux, frontières de confiance, menaces et rétention. Minimisation et local-first lorsque justifié ; cloud et télémétrie seulement après décision explicite et transparente. Un navigateur ne peut pas protéger un secret serveur : ne pas embarquer de clé dans un bundle ni considérer IndexedDB comme coffre-fort. CORS n'est pas une authentification ; HTTPS, origines explicites, moindre privilège. Valider schémas/tailles/types aux entrées (fichiers, réseau, stockage, IA), encoder les sorties, traiter HTML/Markdown non fiable sans exécution. Dépendances auditées, secrets scannés, licences vérifiées, corrections tracées. Pas de vraies données utilisateur dans tests, issues, artefacts ou Storybook.
 

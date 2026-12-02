@@ -1,5 +1,9 @@
 # Architecture — DDD et ports/adaptateurs
 
+## Socle desktop
+
+`desktop/python/document_reviewer` regroupe le shell, le Design System et les trois contextes. Le shell assemble les adaptateurs et les widgets ; `review_workspace` possède le lecteur, les ports de conversion et de présentation et la navigation des référentiels. Les contextes `review_campaign` et `review_findings` publient uniquement les identifiants nécessaires à ce stade. Les contrats et leur évolution sont décrits dans [ADR-0007](adr/0007-review-contexts.md). Le schéma TypeScript ci-dessous décrit le profil historique.
+
 ## Principes
 Monolithe modulaire par défaut ; DDD stratégique pour découvrir les bounded contexts, langage ubiquitaire, invariants et relations. Utiliser entités, value objects et agrégats uniquement quand ils clarifient le modèle. Aucun découpage par technologie seul. Les frontières suivent les responsabilités métier ; ne pas créer un contexte par écran ou par table.
 

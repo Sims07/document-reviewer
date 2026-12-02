@@ -1,5 +1,11 @@
 # Stack technique de référence — profil Web
 
+## Stack desktop adoptée
+
+Python 3.11 x64 (CI 3.11.9), PySide6 6.12.1, Qt Widgets, WebEngine et Qt PDF. Le lecteur Word COM utilise pywin32 sous Windows. SQLite sera introduit quand la persistance métier sera développée. Ruff, mypy strict, pytest, pytest-qt, coverage et pip-audit servent à la validation. Les fichiers `requirements*.lock` épinglent les dépendances directes et transitives par version et empreinte. Les commandes de régénération figurent dans les en-têtes des verrous.
+
+## Profil historique Web
+
 Choix privilégié pour application web interactive ; ne pas l'imposer si le besoin est différent. Les versions exactes sont choisies et testées lors de l'initialisation, pas devinées ou reprises aveuglément d'un autre dépôt.
 
 | Besoin | Choix de référence |

@@ -5,9 +5,9 @@ Ces règles s'appliquent aux humains et agents IA. Les conventions détaillées 
 ## Règles non négociables
 - Toute évolution passe par une branche dédiée, une PR et une CI verte sur le dernier SHA. Relire le diff après le vert, corriger et relancer au besoin. Fusion autorisée pour le périmètre demandé après validation complète et respect des protections. Pas de push direct sur main ni contournement des checks.
 - Ajouter les tests adaptés dans la même PR que le changement. Choisir le niveau le plus bas capable de prouver le comportement. Aucun test supprimé, ignoré ou affaibli pour masquer une régression. Documentation seule : vérifier liens, cohérence et contrôles doc disponibles.
-- Préserver l'architecture hexagonale et les API publiques des contextes. Domaine indépendant de React, I/O, stockage et fournisseurs. Composition des adaptateurs au composition root. Pas de cycles ni de `shared` fourre-tout.
-- TypeScript strict ; éviter `any`, assertions non justifiées, erreurs avalées, duplications et complexité non nécessaire. Valider les entrées externes. Préférer des dépendances maîtrisées et des builds reproductibles.
-- Toute UI utilise le Design System ; pas de style de contrôle redéfini dans un écran métier, ni de thème nouveau non demandé. États accessibles, responsive et asynchrones explicites. Stories et tests à jour.
+- Préserver l'architecture hexagonale et les API publiques des contextes. Domaine indépendant de Qt, React, I/O, stockage et fournisseurs. Composition des adaptateurs au composition root. Pas de cycles ni de `shared` fourre-tout.
+- Python 3.11 et mypy strict pour le desktop, TypeScript strict pour le prototype web historique ; éviter `any`, assertions non justifiées, erreurs avalées, duplications et complexité non nécessaire. Valider les entrées externes. Préférer des dépendances maîtrisées et des builds reproductibles.
+- Toute UI utilise le Design System ; pas de style de contrôle redéfini dans un écran métier, ni de thème nouveau non demandé. États accessibles, responsive et asynchrones explicites. Exemples de composants et tests à jour.
 - Aucun secret, donnée privée, fixture réelle ou transfert cloud non autorisé. Les logs et exports sont minimisés et expurgés. Les workflows PR ne disposent que des permissions nécessaires.
 - Ne pas introduire de fonctionnalité non demandée. Mettre à jour architecture, ADR, README et contrats touchés. Les risques, hypothèses et points non testés sont visibles dans la PR.
 
