@@ -17,3 +17,7 @@ Service worker : cache versionné limité aux assets publics de l'application, j
 ## Vérification
 
 CI navigateur Chromium et WebKit ; lecture du DOCX synthétique, refus des URL dangereuses, deux panneaux isolés, ouverture externe sans opener/referrer, cache hors ligne Chromium. Recette réelle : SSO, framing, politique navigateur, affichage Word, possibilité de fenêtres côte à côte. La gestion des DAL et l'IA sont hors périmètre. Voir [recette PWA](../PWA_PROTOTYPE.md).
+
+## Précision sur l'identité d'installation
+
+L'identifiant stable est `/document-reviewer/` : un identifiant `./` se résout à la racine de l'origine et peut entrer en collision avec une autre PWA. Voir [référence MDN](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Manifest/Reference/id). Tester ce contrat et les erreurs d'installabilité Chromium. Ne pas modifier le scope ni les données des autres applications.

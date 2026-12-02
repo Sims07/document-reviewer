@@ -23,3 +23,7 @@ Le build inclut le manifeste, les icônes et le service worker. Seuls les assets
 ## Publication
 
 Le workflow de validation construit le site générique et publie un artefact statique. GitHub Pages doit être configuré avec GitHub Actions comme source dans Settings > Pages pour permettre le déploiement depuis main. Pas de document, URL privée, configuration locale ou traces dans l'artefact. Vérifier l'URL effective et l'accès après déploiement. Aucun déploiement de données professionnelles.
+
+## Installation dans Edge
+
+L'identifiant de manifeste est explicitement `/document-reviewer/` (relatif à l'origine), distinct des autres applications hébergées sur la même origine. Le démarrage et le scope restent relatifs au dossier du manifeste. La CI vérifie l'identité, les icônes et les erreurs d'installabilité Chromium en plus des tests existants. Sur Edge, ouvrir l'URL avec le slash final, puis utiliser le menu Applications ou l'icône d'installation si proposée. En cas d'absence, consulter les erreurs du manifeste dans DevTools > Application > Manifest ; ne pas effacer globalement les données de l'origine partagée, ni désinstaller les autres PWA. La disponibilité du bouton dans le profil Edge réel reste à vérifier.
