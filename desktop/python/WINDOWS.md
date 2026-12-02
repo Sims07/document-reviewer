@@ -1,6 +1,6 @@
 # Document Reviewer sur Windows
 
-Sur le poste professionnel autorisé, décompresser l’archive dans un dossier local hors dépôt Git et hors synchronisation. Python 3.11 x64 doit être disponible. Préférer un dossier local court (par exemple `%LOCALAPPDATA%\DR`) pour éviter les limites de chemins Windows. La CI utilise Python 3.11.9. Ouvrir un terminal dans le dossier décompressé et exécuter :
+Sur le poste professionnel autorisé, décompresser l’archive dans un dossier local hors dépôt Git et hors synchronisation. Python 3.11 x64 doit être disponible. Préférer un dossier local court, visible et autorisé (par exemple `Documents\DR`, hors synchronisation) pour éviter les limites de chemins Windows. La CI utilise Python 3.11.9. Double-cliquer sur `Install.cmd`, puis sur `Start.cmd` après le message « Installation verifiee ». Aucune commande manuelle ni variable d’environnement n’est nécessaire si Python 3.11 x64 est accessible. Pour les diagnostics en terminal :
 
 ```bat
 Install.cmd
@@ -10,7 +10,7 @@ Start.cmd
 
 L’installation crée `.venv` et télécharge les roues épinglées depuis l’index Python configuré. Elle ne demande pas de droits administrateur. Si le téléchargement ou le lancement est bloqué, utiliser le canal approuvé par l’organisation. Le diagnostic indique uniquement Python, Qt et la plateforme. `Start.cmd --smoke` ouvre puis ferme la fenêtre pour vérifier le chargement effectif de Qt WebEngine.
 
-Le DOCX s’ouvre par défaut dans un aperçu Word riche, entièrement local (20 Mio maximum). Node.js est utilisé uniquement pour construire le ZIP en CI, pas sur le poste. L’export PDF via Word Desktop reste facultatif et conserve ses restrictions de sécurité. L’installateur accepte le lanceur py, la commande python ou la variable DOCUMENT_REVIEWER_PYTHON.
+Le DOCX s’ouvre par défaut dans un aperçu Word riche, entièrement local (20 Mio maximum). Node.js est utilisé uniquement pour construire le ZIP en CI, pas sur le poste. L’export PDF via Word Desktop reste facultatif et conserve ses restrictions de sécurité. L’installateur vérifie d’abord `python`, puis `py -3.11`, y compris quand ces commandes sont des scripts batch fournis par le poste. Une variable `DOCUMENT_REVIEWER_PYTHON` explicitement définie reste prioritaire. Les erreurs sont affichées et la fenêtre reste ouverte en cas d’échec ; `--non-interactive` désactive cette pause pour la CI. Aucun déplacement de l’application ni changement de politique Windows n’est effectué.
 
 ## Campagnes et base locale
 
