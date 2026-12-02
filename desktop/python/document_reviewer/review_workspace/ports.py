@@ -2,6 +2,7 @@ from pathlib import Path
 from typing import Protocol
 from uuid import UUID
 
+from .api import DocumentLocation, DocumentRevisionId
 from .domain import Pagination
 
 
@@ -14,10 +15,23 @@ class WordConverter(Protocol):
 
 
 class DocumentReader(Protocol):
-    def show_pdf(self, content: bytes, pagination: Pagination) -> None: ...
-    def show_docx(self, content: bytes, text: str) -> None: ...
-    def show_text(self, text: str) -> None: ...
+    @property
+    def revision_id(self) -> DocumentRevisionId | None: ...
+
+    def show_pdf(
+        self, content: bytes, pagination: Pagination, revision_id: DocumentRevisionId | None = None
+    ) -> None: ...
+    def show_docx(
+        self, content: bytes, text: str, revision_id: DocumentRevisionId | None = None
+    ) -> None: ...
+    def show_text(self, text: str, revision_id: DocumentRevisionId | None = None) -> None: ...
     def clear(self) -> None: ...
+    def selected_text_and_location(
+        self,
+    ) -> tuple[str, DocumentLocation | None, int | None, int | None] | None: ...
+    def navigate_to(
+        self, location: DocumentLocation | None, logical_position: int | None
+    ) -> bool: ...
 
 
 class ReferenceCatalog(Protocol):

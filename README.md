@@ -37,6 +37,8 @@ Les commandes principales sont indiquées dans le [guide Windows](desktop/python
 
 Le dépôt public contient uniquement du code et des exemples synthétiques. Ne jamais déposer de documents ou de liens professionnels dans GitHub. Les campagnes, chemins locaux et liens métier confirmés sont conservés dans la base SQLite locale du profil applicatif Windows ; la base n’est pas chiffrée par défaut. Les procédures de sauvegarde et de restauration figurent dans [le guide Windows](desktop/python/WINDOWS.md).
 
+Les remarques architecturales restent elles aussi dans SQLite locale, associées au DAL et à sa révision. Le panneau de relecture permet d’exporter une FDL par DAL ou les FDL individuelles d’une campagne en XLSX compatible avec la macro historique. Les exports ne sont ni consolidés ni envoyés automatiquement. Voir [ADR-0009](docs/adr/0009-review-findings-storage-and-export.md).
+
 ## Expérimentation desktop
 
 [Prototype WPF/WebView2 0.4.0](docs/WPF_PROTOTYPE.md) : recette séparée de faisabilité, sans remplacement de la PWA. Voir [ADR-0004](docs/adr/0004-wpf-webview2-feasibility.md).
