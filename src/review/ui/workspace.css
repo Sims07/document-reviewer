@@ -31,13 +31,22 @@ h2 {
   gap: 8px;
   align-items: center;
 }
-.workspace {
+.review-controls {
+  min-width: 0;
+  max-height: 48vh;
+  overflow: auto;
+}
+.review-controls summary {
+  cursor: pointer;
+  margin-bottom: 8px;
+}
+.review-controls > .ds-status {
+  margin: 6px 0;
+}
+.source-controls {
   display: grid;
-  grid-template-columns: minmax(0, var(--document-width)) minmax(0, 1fr);
-  grid-template-rows: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  flex: 1;
-  min-height: 0;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 8px;
 }
 .panel {
   background: var(--ds-surface);
@@ -50,7 +59,7 @@ h2 {
   overflow: hidden;
 }
 .document {
-  grid-row: span 2;
+  flex: 1;
 }
 .panel-header {
   padding: 10px;
@@ -95,7 +104,6 @@ h2 {
   overflow-wrap: anywhere;
 }
 
-.remote-frame,
 .document-content {
   border: 0;
   width: 100%;
@@ -112,14 +120,12 @@ h2 {
   .app-header {
     flex-wrap: wrap;
   }
-  .workspace {
-    display: flex;
-    flex-direction: column;
+  .review-controls {
+    max-height: none;
   }
-  .panel {
+  .document {
     min-height: 480px;
   }
-  .remote-frame,
   .document-content {
     min-height: 320px;
   }

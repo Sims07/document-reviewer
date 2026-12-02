@@ -1,54 +1,53 @@
 import { useRef, useState } from "react";
-import type { CSSProperties, ChangeEvent, FormEvent } from "react";
+import type { ChangeEvent, FormEvent } from "react";
 import { renderAsync } from "docx-preview";
 import { Button } from "../../shared/ui/design-system/Button";
+import type { SourceId } from "../domain/navigation";
 import type { WorkspacePort } from "../ports/workspace";
 import "./workspace.css";
 
 const documentPolicy =
   "default-src 'none'; style-src 'unsafe-inline'; img-src data: blob:; font-src data: blob:; base-uri 'none'; form-action 'none'";
 
-function SourcePanel({ title, port }: { title: string; port: WorkspacePort }) {
+function SourcePanel({
+  title,
+  id,
+  port,
+  width,
+}: {
+  title: string;
+  id: SourceId;
+  port: WorkspacePort;
+  width: number;
+}) {
   const [url, setUrl] = useState("");
-  const [frame, setFrame] = useState("");
   const [message, setMessage] = useState("Saisir une URL HTTPS.");
   const [error, setError] = useState(false);
-  const id = title === "MegaOPEX" ? "mega" : "confluence";
 
-  function validate(): string | undefined {
+  function open(positioned: boolean) {
+    let target: string;
     try {
-      const target = port.validateSource(url);
-      setError(false);
-      return target;
+      target = port.validateSource(url);
     } catch {
       setError(true);
       setMessage("URL HTTPS externe sans identifiants requise.");
-      return undefined;
+      return;
+    }
+    try {
+      port.openExternal(target, positioned ? { source: id, width } : undefined);
+      setError(false);
+      setMessage(
+        "Ouverture demandée. Vérifier la fenêtre et sa position dans Edge.",
+      );
+    } catch {
+      setError(true);
+      setMessage("Impossible de demander l’ouverture. Réessayer.");
     }
   }
 
   function external(event: FormEvent) {
     event.preventDefault();
-    const target = validate();
-    if (!target) return;
-    try {
-      port.openExternal(target);
-      setMessage(
-        "Ouverture demandée. Si rien ne s’ouvre, vérifier les fenêtres autorisées dans Edge.",
-      );
-    } catch {
-      setError(true);
-      setMessage("Impossible de demander l’ouverture.");
-    }
-  }
-
-  function embed() {
-    const target = validate();
-    if (!target) return;
-    setFrame(target);
-    setMessage(
-      "Affichage demandé. Si le site refuse l’intégration ou le SSO, ouvrir dans le navigateur.",
-    );
+    open(true);
   }
 
   return (
@@ -69,20 +68,12 @@ function SourcePanel({ title, port }: { title: string; port: WorkspacePort }) {
           />
           <div className="actions">
             <Button className="primary" type="submit" disabled={!url}>
+              {id === "mega"
+                ? "Ouvrir en haut à droite"
+                : "Ouvrir en bas à droite"}
+            </Button>
+            <Button onClick={() => open(false)} disabled={!url}>
               Ouvrir dans le navigateur
-            </Button>
-            <Button onClick={embed} disabled={!url}>
-              Essayer dans le panneau
-            </Button>
-            <Button
-              disabled={!frame}
-              onClick={() => {
-                setFrame("");
-                setError(false);
-                setMessage("Vue fermée.");
-              }}
-            >
-              Fermer
             </Button>
           </div>
         </form>
@@ -90,19 +81,6 @@ function SourcePanel({ title, port }: { title: string; port: WorkspacePort }) {
           {message}
         </p>
       </div>
-      {frame ? (
-        <iframe
-          className="remote-frame"
-          title={"Vue " + title}
-          src={frame}
-          sandbox="allow-scripts allow-forms"
-          referrerPolicy="no-referrer"
-        />
-      ) : (
-        <div className="remote-slot">
-          Utiliser le navigateur approuvé ou essayer l’affichage intégré.
-        </div>
-      )}
     </section>
   );
 }
@@ -226,33 +204,62 @@ function DocumentPanel({ port }: { port: WorkspacePort }) {
 
 export function Workspace({ port }: { port: WorkspacePort }) {
   const [width, setWidth] = useState(50);
+  const [placement, setPlacement] = useState("");
   return (
     <main>
       <header className="app-header">
         <div>
           <h1>Document Reviewer</h1>
-          <p>Prototype PWA 0.2.0 · Lecture locale · Sans envoi de document</p>
+          <p>Prototype PWA 0.3.0 · Lecture locale · Sans envoi de document</p>
         </div>
-        <label className="size-control">
-          Largeur du DAL{" "}
-          <input
-            type="range"
-            min="32"
-            max="68"
-            value={width}
-            onChange={(e) => setWidth(Number(e.target.value))}
-          />{" "}
-          {width}%
-        </label>
       </header>
-      <div
-        className="workspace"
-        style={{ "--document-width": width + "%" } as CSSProperties}
-      >
-        <DocumentPanel port={port} />
-        <SourcePanel title="MegaOPEX" port={port} />
-        <SourcePanel title="Confluence" port={port} />
-      </div>
+      <details className="review-controls" open>
+        <summary>Configurer les fenêtres de revue</summary>
+        <div className="actions">
+          <label className="size-control">
+            Largeur du DAL{" "}
+            <input
+              type="range"
+              min="32"
+              max="68"
+              value={width}
+              onChange={(e) => setWidth(Number(e.target.value))}
+            />{" "}
+            {width}%
+          </label>
+          <Button
+            onClick={() => {
+              try {
+                port.positionDocument(width);
+                setPlacement("Position demandée. Vérifier le résultat.");
+              } catch {
+                setPlacement("Position automatique indisponible.");
+              }
+            }}
+          >
+            Placer le DAL à gauche
+          </Button>
+        </div>
+        <p role="status" className="ds-status">
+          {placement}
+        </p>
+        <p className="ds-status">
+          Ouvrir chaque source séparément. Si Edge ignore les dimensions,
+          utiliser les dispositions Windows (Win + Z) ou déplacer les fenêtres
+          manuellement. Fermer les sources dans Edge. Pour les repositionner,
+          utiliser Windows plutôt que de rouvrir des fenêtres.
+        </p>
+        <div className="source-controls">
+          <SourcePanel title="MegaOPEX" id="mega" port={port} width={width} />
+          <SourcePanel
+            title="Confluence"
+            id="confluence"
+            port={port}
+            width={width}
+          />
+        </div>
+      </details>
+      <DocumentPanel port={port} />
     </main>
   );
 }
