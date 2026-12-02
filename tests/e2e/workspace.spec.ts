@@ -1,4 +1,8 @@
 import { test, expect, _electron as electron } from "@playwright/test";
+import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { syntheticDocx } from "../fixtures/synthetic-docx";
 
 test("desktop workspace starts and rejects unsafe source URLs", async () => {
   const app = await electron.launch({ args: ["."] });
@@ -58,4 +62,27 @@ test("loads two independent synthetic sources with no privileged bridge", async 
     await expect(page.getByRole("region", { name: "MegaOPEX" }).getByRole("status")).toHaveText("Vue fermée.");
     await expect(page.getByRole("region", { name: "Confluence" }).getByRole("status")).toHaveText("Source chargée.");
   } finally { await app.close(); }
+});
+
+test("renders a local synthetic Word document without modifying it", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "reviewer-test-"));
+  const path = join(folder, "synthetic.docx");
+  const original = syntheticDocx();
+  await writeFile(path, original);
+  const app = await electron.launch({ args: ["."] });
+  try {
+    await app.evaluate(({ dialog }, filePath) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filePath] });
+    }, path);
+    const page = await app.firstWindow();
+    await page.getByRole("button", { name: "Choisir un DOCX" }).click();
+    await expect(page.getByText("DAL fictif - ADR-001")).toBeVisible();
+    await expect(page.getByRole("region", { name: "DAL Word" }).getByRole("status")).toContainText("Aperçu local");
+    await expect(page.getByRole("button", { name: "Ouvrir dans Word" })).toBeEnabled();
+  } finally {
+    await app.close();
+    const { readFile } = await import("node:fs/promises");
+    expect(await readFile(path)).toEqual(original);
+    await rm(folder, { recursive: true, force: true });
+  }
 });
