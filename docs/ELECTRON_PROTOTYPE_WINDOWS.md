@@ -1,12 +1,12 @@
 # Prototype Electron — essai sur Windows
 
-Statut : guide préparatoire. Le prototype et ses exécutables n'existent pas encore. Le choix définitif de plateforme dépend du test sur poste autorisé.
+Statut : guide de recette du prototype 0.1.0. Un paquet est disponible uniquement si le workflow Electron prototype a réussi et publié son artefact Windows. Le choix définitif de plateforme dépend du test sur poste autorisé.
 
 ## Mode utilisateur recommandé
 
 Produire un paquet Windows portable (ZIP contenant l'application et ses dépendances), à partir d'une version maintenue et épinglée d'Electron. Distribuer uniquement les binaires génériques et leurs sommes de contrôle ; vérifier provenance et intégrité. La signature et les exigences du poste sont à valider avant diffusion. Aucun document, lien professionnel, profil ni donnée locale dans le paquet.
 
-Après publication et autorisation professionnelle : télécharger le paquet depuis le dépôt, vérifier son intégrité, décompresser dans un dossier autorisé, lancer l'exécutable, sélectionner un DOCX synthétique, saisir les deux URL uniquement dans l'application. Aucun Node.js ni Git requis pour l'exécutable empaqueté. Ne jamais désactiver les protections Windows, proxy, antivirus ou certificats pour exécuter le prototype ; demander un canal approuvé si bloqué.
+Après publication et autorisation professionnelle : ouvrir le workflow Electron prototype dans l’onglet Actions, télécharger l’artefact document-reviewer-windows-x64 d’un run validé, extraire l’archive d’artefact puis le ZIP qu’elle contient, vérifier son SHA-256 avec Get-FileHash, décompresser dans un dossier autorisé, lancer Document Reviewer.exe, sélectionner un DOCX synthétique, saisir les deux URL uniquement dans l'application. Les origines SSO supplémentaires sont saisies localement, sans chemin ni identifiants. Le prototype refuse les popups et les origines non autorisées ; les sessions sont temporaires. Aucun Node.js ni Git requis pour l'exécutable empaqueté. Ne jamais désactiver les protections Windows, proxy, antivirus ou certificats pour exécuter le prototype ; demander un canal approuvé si bloqué.
 
 ## Mode développeur
 
@@ -19,7 +19,7 @@ npm ci
 npm run dev
 ```
 
-Le script `dev` devra être implémenté par le lot prototype ; ces commandes ne sont pas exécutables dans le dépôt documentaire actuel. Electron sera une dépendance locale épinglée ; pas d'installation globale. Les téléchargements npm et Electron doivent respecter le proxy et les règles de l'organisation.
+Le script `dev` construit puis lance le prototype ; Electron est une dépendance locale épinglée. Pas d’installation globale. Les téléchargements npm et Electron doivent respecter le proxy et les règles de l'organisation.
 
 ## Recette de faisabilité
 
