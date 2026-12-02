@@ -5,63 +5,34 @@ on:
     branches: [main]
 permissions:
   contents: read
+concurrency:
+  group: electron-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 jobs:
-  bootstrap-lock:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version-file: .node-version
-      - name: Generate candidate lock if absent (read-only bootstrap)
-        shell: bash
-        run: |
-          if [ ! -f package-lock.json ]; then
-            npm install --package-lock-only --ignore-scripts --no-audit
-            node -e 'const s=require("fs").readFileSync("package-lock.json").toString("base64"); for(let i=0;i<s.length;i+=4000) console.log("LOCK_CHUNK:"+s.slice(i,i+4000)); console.log("LOCK_END:"+s.length)'
-            exit 1
-          fi
-          echo "Versioned lockfile present"
   windows:
-    needs: bootstrap-lock
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version-file: .node-version
-      - name: Install locked dependencies
-        id: install
-        run: npm ci
+          cache: npm
+      - run: npm ci
       - run: npm run typecheck
-        if: steps.install.outcome == 'success' && !cancelled()
       - run: npm run lint
-        if: steps.install.outcome == 'success' && !cancelled()
-      - name: Formatting check
-        if: steps.install.outcome == 'success' && !cancelled()
+      - run: npm run format:check
+      - run: npm run check:test-discovery
+      - run: npm run test:coverage
+      - run: npm run build
+      - run: npm run build-storybook
+      - run: npm run test:e2e
+      - run: npm audit --audit-level=high
+      - run: npm run package:windows
+      - name: Smoke test packaged application
         shell: pwsh
         run: |
-          npm run format:check
-          if ($LASTEXITCODE -ne 0) {
-            npm run format
-            if ($LASTEXITCODE -ne 0) { exit 1 }
-            node -e 'const fs=require("node:fs"); const cp=require("node:child_process"); for(const p of cp.execFileSync("git",["diff","--name-only"],{encoding:"utf8"}).trim().split(/\r?\n/).filter(Boolean)){const s=fs.readFileSync(p).toString("base64"); console.log("FMT_FILE:"+p+":"+s.length); for(let i=0;i<s.length;i+=4000) console.log("FMT_CHUNK:"+s.slice(i,i+4000)); console.log("FMT_END")}'
-            exit 1
-          }
-      - run: npm run check:test-discovery
-        if: steps.install.outcome == 'success' && !cancelled()
-      - run: npm run test:coverage
-        if: steps.install.outcome == 'success' && !cancelled()
-      - run: npm run build
-        id: build
-        if: steps.install.outcome == 'success' && !cancelled()
-      - run: npm run build-storybook
-        if: steps.install.outcome == 'success' && !cancelled()
-      - run: npm run test:e2e
-        if: steps.build.outcome == 'success' && !cancelled()
-      - run: npm audit --audit-level=high
-        if: steps.install.outcome == 'success' && !cancelled()
-      - run: npm run package:windows
+          $env:REVIEWER_PACKAGED = '1'
+          npm run test:e2e
       - name: Create portable ZIP and checksum
         shell: pwsh
         run: |
