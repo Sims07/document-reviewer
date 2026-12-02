@@ -10,7 +10,9 @@ de recherche, téléchargement, annulation et réessai via le Design System.
 Le lanceur initial reste stable et possède le contrat build.json, .pending-update et
 .active-build. Il empêche les instances concurrentes de la même installation, conserve
 les versions précédentes et n'active un candidat qu'après installation éventuelle de
-dépendances verrouillées et smoke test avec une base temporaire. Pas d'élévation de
+dépendances verrouillées et smoke test avec une base temporaire. Les adaptateurs SQLite
+ferment leurs connexions après chaque transaction pour permettre son nettoyage sous
+Windows. Pas d'élévation de
 privilèges, pas de réécriture du code en cours d'exécution. Le profil de données métier
 reste indépendant. La restauration après migrations réelles relève de la procédure
 de sauvegarde ; aucune rétrogradation automatique de la base.
