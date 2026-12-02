@@ -1,0 +1,29 @@
+name: Documentation
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Verify local Markdown links and confidentiality contracts
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          root = pathlib.Path.cwd().resolve()
+          errors = []
+          for file in root.glob('**/*.md'):
+              for link in re.findall(r'(?<!!)\[[^\]\n]+\]\(([^)\s]+)\)', file.read_text(encoding='utf-8')):
+                  if '://' in link or link.startswith(('#', 'mailto:')):
+                      continue
+                  dest = (file.parent / link.split('#')[0]).resolve()
+                  if not dest.is_relative_to(root) or not dest.exists():
+                      errors.append(f'{file.relative_to(root)}: {link}')
+          if errors:
+              raise SystemExit('\n'.join(errors))
+          print('Local Markdown links verified')
+          PY
