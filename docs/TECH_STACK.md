@@ -2,7 +2,7 @@
 
 ## Stack desktop adoptée
 
-Python 3.11 x64 (CI 3.11.9), PySide6 6.12.1, Qt Widgets, WebEngine et Qt PDF. Le lecteur DOCX par défaut réutilise docx-preview 0.3.6 (bundle Vite construit en CI, profil WebEngine local sans réseau). L’export Word COM facultatif utilise pywin32 sous Windows. SQLite sera introduit quand la persistance métier sera développée. Ruff, mypy strict, pytest, pytest-qt, coverage et pip-audit servent à la validation. Les fichiers `requirements*.lock` épinglent les dépendances directes et transitives par version et empreinte. Les commandes de régénération figurent dans les en-têtes des verrous.
+Python 3.11 x64 (CI 3.11.9), PySide6 6.12.1, Qt Widgets, WebEngine et Qt PDF. Le lecteur DOCX riche réutilise docx-preview 0.3.6 (bundle Vite construit en CI, profil WebEngine local sans réseau). L’export Word COM facultatif utilise pywin32 sous Windows. SQLite assure la persistance locale des remarques ; openpyxl génère les FDL hors Excel. Ruff, mypy strict, pytest, pytest-qt, coverage et pip-audit servent à la validation. Les fichiers `requirements*.lock` épinglent les dépendances directes et transitives par version et empreinte. Les commandes de régénération figurent dans les en-têtes des verrous.
 
 ## Profil historique Web
 

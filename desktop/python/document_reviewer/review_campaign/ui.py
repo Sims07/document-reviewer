@@ -28,6 +28,7 @@ from .application import CampaignService
 class CampaignHome(QWidget):
     open_item = Signal(object)
     campaign_selected = Signal(object)
+    export_campaign = Signal(object)
 
     def __init__(self, service: CampaignService) -> None:
         super().__init__()
@@ -82,6 +83,7 @@ class CampaignHome(QWidget):
         self.manage = QPushButton("Gérer l’élément sélectionné…")
         self.import_files = QPushButton("Importer des DAL…")
         self.import_folder = QPushButton("Importer un dossier…")
+        self.export_campaign_button = QPushButton("Exporter les FDL…")
         for button in (
             self.add_product,
             self.add_version,
@@ -89,6 +91,7 @@ class CampaignHome(QWidget):
             self.manage,
             self.import_files,
             self.import_folder,
+            self.export_campaign_button,
         ):
             controls.addWidget(button)
         selectors = QHBoxLayout()
@@ -129,6 +132,7 @@ class CampaignHome(QWidget):
         self.import_files.clicked.connect(self.import_documents)
         self.import_folder.clicked.connect(self.import_directory)
         self.open_button.clicked.connect(self.open_selected)
+        self.export_campaign_button.clicked.connect(self._export_campaign)
         self.table.itemSelectionChanged.connect(self._selection_changed)
         self.table.cellDoubleClicked.connect(lambda _row, _column: self.open_selected())
         self.refresh_products()
@@ -322,9 +326,11 @@ class CampaignHome(QWidget):
         if self.current_campaign is None:
             self.table.setRowCount(0)
             self.open_button.setEnabled(False)
+            self.export_campaign_button.setEnabled(False)
             self.progress.setValue(0)
             self.stats.setText("Créez un produit, une version et une campagne pour commencer.")
             return
+        self.export_campaign_button.setEnabled(True)
         data = self.service.dashboard(self.current_campaign)
         query = self.search.text().casefold()
         selected_status = self.filter.currentData()
@@ -367,6 +373,10 @@ class CampaignHome(QWidget):
 
     def _selection_changed(self) -> None:
         self.open_button.setEnabled(self.table.currentRow() >= 0)
+
+    def _export_campaign(self) -> None:
+        if self.current_campaign is not None:
+            self.export_campaign.emit(self.current_campaign)
 
     def open_selected(self) -> None:
         selected = self.table.selectedItems()
