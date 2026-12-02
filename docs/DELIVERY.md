@@ -2,7 +2,7 @@
 
 ## ZIP Python portable
 
-Le workflow « Python desktop » teste et publie le ZIP versionné en artefact d’exécution. L’archive contient les sources nécessaires, le bundle Word local construit avec le verrou npm, le verrou de production Python, le guide Windows et les commandes Install/Start. Elle ne contient pas les roues, l’environnement virtuel, les fixtures ou les réglages locaux. Le poste doit disposer de Python 3.11 x64 et d’un accès approuvé à l’index des roues. Le workflow installe et démarre depuis une copie extraite. Les workflows des prototypes PWA et WPF sont conservés.
+Le workflow « Python desktop » teste et publie le ZIP versionné en artefact d’exécution. L’archive contient les sources nécessaires, le bundle Word local construit avec le verrou npm, le verrou de production Python, le guide Windows et les commandes Install/Start. Elle ne contient pas les roues, l’environnement virtuel, les fixtures ou les réglages locaux. Le poste doit disposer de Python 3.11 x64 et d’un accès approuvé à l’index des roues. Le workflow installe et démarre depuis une copie extraite, sans variable de configuration obligatoire, et vérifie aussi les chemins de détection alternatifs et les échecs de l’installateur. Les workflows des prototypes PWA et WPF sont conservés.
 
 ## Flux
 1. Cadrer critères, non-objectifs, données, architecture et risques ; découper si utile en lots testables et fusionnables indépendamment.
