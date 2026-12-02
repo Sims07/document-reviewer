@@ -1,10 +1,10 @@
-# Document Reviewer — prototype PWA 0.2.0
+# Document Reviewer — prototype PWA 0.3.0
 
 Poste de relecture de DAL Word, MegaOPEX et Confluence, sans installation native. Electron a été écarté suite au blocage SmartScreen sur le poste professionnel.
 
 ## Utilisation
 
-Voir [recette PWA](docs/PWA_PROTOTYPE.md). Ouvrir le site HTTPS validé dans le navigateur professionnel autorisé. L'installation PWA est facultative. DOCX en mémoire, sources HTTPS ouvertes dans le navigateur ou essayées dans deux iframes sandboxées. Le navigateur peut bloquer leur intégration ; aucune restriction n'est contournée. Aucun stockage des documents ou des URL, aucune IA ni télémétrie.
+Voir [recette PWA](docs/PWA_PROTOTYPE.md). Ouvrir le site HTTPS validé dans le navigateur professionnel autorisé. L'installation PWA est facultative. DOCX en mémoire, sources HTTPS ouvertes dans deux fenêtres indépendantes avec placement indicatif à droite du DAL. Edge peut ignorer les dimensions ; utiliser les dispositions Windows si nécessaire. Aucune restriction n'est contournée. Aucun stockage des documents ou des URL, aucune IA ni télémétrie.
 
 ## Développement
 
@@ -26,6 +26,7 @@ Contrôles : typecheck, lint, format:check, discovery, tests/coverage, build, St
 - [Design System](docs/DESIGN_SYSTEM.md)
 - [Sécurité](docs/SECURITY_AND_OBSERVABILITY.md)
 - [Livraison](docs/DELIVERY.md)
+- [ADR multifenêtre](docs/adr/0003-multi-window-review.md)
 - [ADR PWA](docs/adr/0002-pwa-platform.md)
 - [ADR historique Electron](docs/adr/0001-electron-feasibility.md)
 - [Guide d'amorçage historique](BOOTSTRAP.md)

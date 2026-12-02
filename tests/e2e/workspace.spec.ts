@@ -1,70 +1,116 @@
 import { test, expect } from "@playwright/test";
 import { syntheticDocx } from "../fixtures/synthetic-docx";
 
-test("rejects unsafe URLs and opens external sources only on request", async ({
+test("rejects unsafe URLs and requests isolated windows only on user action", async ({
   page,
 }) => {
   await page.goto("./");
   await expect(
     page.getByRole("heading", { name: "Document Reviewer" }),
   ).toBeVisible();
-  const mega = page.getByRole("region", { name: "MegaOPEX" });
-  await mega.getByLabel("URL de la source").fill("file:///example.invalid");
-  await mega.getByRole("button", { name: "Essayer dans le panneau" }).click();
-  await expect(mega.getByRole("status")).toContainText("URL HTTPS externe");
-  await expect(page.locator("iframe")).toHaveCount(0);
   await page.evaluate(() => {
     window.open = (url, target, features) => {
       document.body.dataset.opened = [url, target, features].join("|");
       return null;
     };
   });
+  const mega = page.getByRole("region", { name: "MegaOPEX" });
+  await mega.getByLabel("URL de la source").fill("file:///example.invalid");
+  await mega.getByRole("button", { name: "Ouvrir en haut à droite" }).click();
+  await expect(mega.getByRole("status")).toContainText("URL HTTPS externe");
+  expect(await page.locator("body").getAttribute("data-opened")).toBeNull();
+  await expect(page.locator("iframe")).toHaveCount(0);
   await mega
     .getByLabel("URL de la source")
     .fill("https://mega.example.invalid/");
+  await mega.getByRole("button", { name: "Ouvrir en haut à droite" }).click();
+  await expect(page.locator("body")).toHaveAttribute(
+    "data-opened",
+    /https:\/\/mega\.example\.invalid\/\|_blank\|noopener,noreferrer,popup,left=-?\d+,top=-?\d+,width=\d+,height=\d+/,
+  );
+  await expect(mega.getByRole("status")).toContainText("Ouverture demandée");
   await mega.getByRole("button", { name: "Ouvrir dans le navigateur" }).click();
   await expect(page.locator("body")).toHaveAttribute(
     "data-opened",
-    /https:\/\/mega\.example\.invalid\/\|_blank\|noopener,noreferrer,popup/,
+    "https://mega.example.invalid/|_blank|noopener,noreferrer",
   );
-  await expect(mega.getByRole("status")).toContainText("Ouverture demandée");
 });
 
-test("uses separate sandboxed source frames with an always available fallback", async ({
+test("requests separate positions and retains the native browser fallback", async ({
   page,
 }) => {
-  await page.route("https://**.example.invalid/**", (route) =>
-    route.fulfill({
-      contentType: "text/html",
-      body: "<h1>Source fictive</h1>",
-    }),
-  );
   await page.goto("./");
-  for (const [label, url] of [
-    ["MegaOPEX", "https://mega.example.invalid/"],
-    ["Confluence", "https://wiki.example.invalid/"],
+  await page.evaluate(() => {
+    Object.defineProperties(window.screen, {
+      availLeft: { value: 0 },
+      availTop: { value: 0 },
+      availWidth: { value: 1200 },
+      availHeight: { value: 800 },
+    });
+    window.open = (url, target, features) => {
+      document.body.dataset.opened = [url, target, features].join("|");
+      return null;
+    };
+    window.moveTo = (x, y) => {
+      document.body.dataset.position = [x, y].join(",");
+    };
+    window.resizeTo = (w, h) => {
+      document.body.dataset.size = [w, h].join(",");
+    };
+  });
+  await page.getByRole("slider", { name: /Largeur du DAL/ }).fill("60");
+  await page.getByRole("button", { name: "Placer le DAL à gauche" }).click();
+  await expect(page.locator("body")).toHaveAttribute("data-position", "0,0");
+  await expect(page.locator("body")).toHaveAttribute("data-size", "720,800");
+  for (const [label, url, position, top] of [
+    ["MegaOPEX", "https://mega.example.invalid/", "haut", 0],
+    ["Confluence", "https://wiki.example.invalid/", "bas", 400],
   ] as const) {
     const panel = page.getByRole("region", { name: label });
     await panel.getByLabel("URL de la source").fill(url);
     await panel
-      .getByRole("button", { name: "Essayer dans le panneau" })
+      .getByRole("button", { name: "Ouvrir en " + position + " à droite" })
       .click();
-    const frame = page.locator('iframe[title="Vue ' + label + '"]');
-    await expect(frame).toHaveAttribute("sandbox", "allow-scripts allow-forms");
-    await expect(frame).toHaveAttribute("referrerpolicy", "no-referrer");
-    await expect(
-      frame.contentFrame().getByRole("heading", { name: "Source fictive" }),
-    ).toBeVisible();
+    await expect(page.locator("body")).toHaveAttribute(
+      "data-opened",
+      url +
+        "|_blank|noopener,noreferrer,popup,left=720,top=" +
+        top +
+        ",width=480,height=400",
+    );
     await expect(
       panel.getByRole("button", { name: "Ouvrir dans le navigateur" }),
     ).toBeEnabled();
   }
-  await expect(page.locator("iframe")).toHaveCount(2);
-  await page
-    .getByRole("region", { name: "MegaOPEX" })
-    .getByRole("button", { name: "Fermer" })
-    .click();
-  await expect(page.locator("iframe")).toHaveCount(1);
+  await expect(page.locator("iframe")).toHaveCount(0);
+});
+
+test("opens a synthetic protected site as a top-level page", async ({
+  page,
+  context,
+}) => {
+  await context.route("https://mega.example.invalid/**", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      headers: { "X-Frame-Options": "SAMEORIGIN" },
+      body: "<h1>Source fictive</h1>",
+    }),
+  );
+  await page.goto("./");
+  const mega = page.getByRole("region", { name: "MegaOPEX" });
+  await mega
+    .getByLabel("URL de la source")
+    .fill("https://mega.example.invalid/");
+  const opened = context.waitForEvent("page");
+  await mega.getByRole("button", { name: "Ouvrir en haut à droite" }).click();
+  const source = await opened;
+  await expect(
+    source.getByRole("heading", { name: "Source fictive" }),
+  ).toBeVisible();
+  expect(await source.evaluate(() => window.opener === null)).toBe(true);
+  expect(await source.evaluate(() => document.referrer)).toBe("");
+  await expect(page.locator("iframe")).toHaveCount(0);
+  await source.close();
 });
 
 test("renders a synthetic DOCX locally in an isolated scriptless frame", async ({

@@ -1,13 +1,14 @@
-# Recette PWA — Document Reviewer 0.2.0
+# Recette PWA — Document Reviewer 0.3.0
 
 ## Utilisation
 
 Le prototype Electron est remplacé par une PWA suite au blocage SmartScreen. Aucun exécutable ni installation Node.js pour l'utilisateur. Ouvrir l'URL HTTPS du déploiement statique validé dans Edge, si le site est autorisé. L'installation PWA via le menu Applications d'Edge est facultative et dépend des politiques du poste. Ne pas modifier ces politiques.
 
 - Choisir un DOCX fictif depuis le disque (20 Mio maximum). Il est lu en mémoire ; aucune copie persistante. L'original reste accessible dans l'Explorateur Windows.
-- Saisir les URL uniquement sur le poste autorisé. Ouvrir chaque source dans le navigateur ; positionner les fenêtres avec les fonctions Windows/Edge approuvées.
-- Essayer le mode intégré si nécessaire. Certains sites bloquent les iframes ou exigent une session inaccessible à un iframe sandboxé. Le message signifie seulement qu'une ouverture est demandée ; aucune vérification automatique du succès.
-- Tester l'affichage, les connexions, le redimensionnement, le retrait du document et la réouverture hors ligne de l'interface (les sources web exigent le réseau).
+- Saisir les URL uniquement sur le poste autorisé. Choisir la largeur du DAL (50 % par défaut), cliquer sur « Placer le DAL à gauche », puis ouvrir MegaOPEX en haut à droite et Confluence en bas à droite, avec un clic par source.
+- Les dimensions sont indicatives ; Edge peut ouvrir un onglet ou ignorer le placement. Utiliser Win + Z, déplacer ou redimensionner manuellement si nécessaire. Le bouton « Ouvrir dans le navigateur » reste disponible. Réduire les réglages pour agrandir l'aperçu du DAL.
+- Aucun iframe distant. Le message signifie seulement qu'une ouverture est demandée ; aucune vérification automatique du succès. Fermer ou repositionner les sources dans Edge ; ne pas multiplier les ouvertures. Les liens ne sont pas mémorisés après rechargement.
+- Tester l'affichage, les connexions, le placement des trois fenêtres, le retrait du document et la réouverture hors ligne de l'interface (les sources web exigent le réseau).
 - Ne partager que des résultats génériques, jamais les liens, documents, captures ou identifiants professionnels. Utilisation de données réelles uniquement après autorisation de l'organisation, y compris autorisation du code hébergé.
 
 ## Développement
