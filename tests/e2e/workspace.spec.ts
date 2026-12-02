@@ -4,7 +4,7 @@ import { syntheticDocx } from "../fixtures/synthetic-docx";
 test("rejects unsafe URLs and opens external sources only on request", async ({
   page,
 }) => {
-  await page.goto("/");
+  await page.goto("./");
   await expect(page.getByRole("heading", { name: "Document Reviewer" })).toBeVisible();
   const mega = page.getByRole("region", { name: "MegaOPEX" });
   await mega.getByLabel("URL de la source").fill("file:///example.invalid");
@@ -29,7 +29,7 @@ test("uses separate sandboxed source frames with an always available fallback", 
   await page.route("https://**.example.invalid/**", (route) =>
     route.fulfill({ contentType: "text/html", body: "<h1>Source fictive</h1>" }),
   );
-  await page.goto("/");
+  await page.goto("./");
   for (const [label, url] of [
     ["MegaOPEX", "https://mega.example.invalid/"],
     ["Confluence", "https://wiki.example.invalid/"],
@@ -40,6 +40,7 @@ test("uses separate sandboxed source frames with an always available fallback", 
     const frame = page.locator('iframe[title="Vue ' + label + '"]');
     await expect(frame).toHaveAttribute("sandbox", "allow-scripts allow-forms");
     await expect(frame).toHaveAttribute("referrerpolicy", "no-referrer");
+    await expect(frame.contentFrame().getByRole("heading", { name: "Source fictive" })).toBeVisible();
     await expect(panel.getByRole("button", { name: "Ouvrir dans le navigateur" })).toBeEnabled();
   }
   await expect(page.locator("iframe")).toHaveCount(2);
@@ -54,7 +55,7 @@ test("renders a synthetic DOCX locally in an isolated scriptless frame", async (
   page.on("request", (request) => {
     if (!request.url().startsWith("http://127.0.0.1:4173/") && /^https?:/.test(request.url())) externalRequests.push(request.url());
   });
-  await page.goto("/");
+  await page.goto("./");
   await page.getByLabel("Fichier DOCX").setInputFiles({
     name: "fictif.docx",
     mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -72,10 +73,8 @@ test("renders a synthetic DOCX locally in an isolated scriptless frame", async (
 test("caches only the app shell and reopens offline", async ({
   page,
   context,
-  browserName,
 }) => {
-  test.skip(browserName === "webkit", "Playwright WebKit service worker support varies; offline validated in Chromium.");
-  await page.goto("/");
+  await page.goto("./");
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
   await page.reload();
   await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
@@ -85,7 +84,7 @@ test("caches only the app shell and reopens offline", async ({
     return (await Promise.all(own.map(async (name) => (await (await caches.open(name)).keys()).map((request) => request.url)))).flat();
   });
   expect(keys.length).toBeGreaterThan(3);
-  expect(keys.every((url) => url.startsWith("http://127.0.0.1:4173/") && !url.includes("?"))).toBe(true);
+  expect(keys.every((url) => url.startsWith("http://127.0.0.1:4173/document-reviewer/") && !url.includes("?"))).toBe(true);
   await context.setOffline(true);
   await page.reload();
   await expect(page.getByRole("heading", { name: "Document Reviewer" })).toBeVisible();

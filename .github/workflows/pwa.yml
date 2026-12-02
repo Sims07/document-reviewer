@@ -3,6 +3,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -16,17 +17,15 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version-file: .node-version
-      - name: Require versioned lockfile
-        run: |
-          if [ ! -f package-lock.json ]; then
-            npm install --package-lock-only --ignore-scripts --no-audit
-            node -e 'const s=require("fs").readFileSync("package-lock.json").toString("base64"); for(let i=0;i<s.length;i+=4000) console.log("LOCK_CHUNK:"+s.slice(i,i+4000)); console.log("LOCK_END:"+s.length)'
-            exit 1
-          fi
-      - run: npm ci
+      - name: Install locked dependencies
+        id: install
+        run: npm ci
       - run: npm run typecheck
+        if: steps.install.outcome == 'success' && !cancelled()
       - run: npm run lint
+        if: steps.install.outcome == 'success' && !cancelled()
       - name: Format check
+        if: steps.install.outcome == 'success' && !cancelled()
         run: |
           if ! npm run format:check; then
             npm run format
@@ -34,14 +33,42 @@ jobs:
             exit 1
           fi
       - run: npm run check:test-discovery
+        if: steps.install.outcome == 'success' && !cancelled()
       - run: npm run test:coverage
+        if: steps.install.outcome == 'success' && !cancelled()
       - run: npm run build
+        id: build
+        if: steps.install.outcome == 'success' && !cancelled()
       - run: npm run build-storybook
+        if: steps.install.outcome == 'success' && !cancelled()
       - run: npx playwright install --with-deps chromium webkit
+        id: browsers
+        if: steps.build.outcome == 'success' && !cancelled()
       - run: npm run test:e2e
+        if: steps.browsers.outcome == 'success' && !cancelled()
       - run: npm audit --audit-level=high
+        if: steps.install.outcome == 'success' && !cancelled()
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: document-reviewer-pwa
           path: dist/
           retention-days: 7
+      - name: Prepare Pages artifact
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa
+        with:
+          path: dist
+  deploy:
+    needs: checks
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy validated static application
+        id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e
