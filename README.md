@@ -1,4 +1,11 @@
-# Document Reviewer — prototype PWA 0.3.0
+# Document Reviewer
+
+Application Windows de relecture d’un DAL avec Word/PDF, MegaOPEX et Confluence dans une même fenêtre. Le socle Python est distribué sous forme de ZIP versionné par le workflow « Python desktop ». Voir le [guide Windows](desktop/python/WINDOWS.md) pour l’installation, le lancement, le diagnostic et la recette SSO/Word.
+
+Depuis `desktop/python`, les commandes de développement sont `python -m pip install --require-hashes -r requirements-dev.lock`, `python -m ruff check .`, `python -m mypy document_reviewer package_desktop.py` et `python -m pytest --cov`. `python package_desktop.py dist` génère l’archive.
+
+## Prototypes historiques
+
 
 Poste de relecture de DAL Word, MegaOPEX et Confluence, sans installation native. Electron a été écarté suite au blocage SmartScreen sur le poste professionnel.
 

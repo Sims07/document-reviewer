@@ -1,0 +1,77 @@
+import ast
+from graphlib import TopologicalSorter
+from importlib.util import resolve_name
+from pathlib import Path
+
+PACKAGE = Path(__file__).resolve().parents[1] / "document_reviewer"
+LAYERS = {
+    "domain": {"domain"},
+    "navigation": {"navigation"},
+    "ports": {"domain", "ports"},
+    "application": {"ports", "local_file", "domain"},
+    "api": {"domain", "api"},
+    "local_file": {"ports"},
+    "adapters": {"ports", "local_file", "domain"},
+    "browser": {"navigation"},
+    "source_ui": {"navigation", "design_system"},
+    "document_ui": {"application", "domain", "ports", "local_file", "design_system"},
+    "pdf_ui": {"domain", "ports"},
+}
+ROOT_LAYERS = {"__main__", "shell", "design_system", "__init__"}
+
+
+def test_python_boundaries() -> None:
+    modules = {}
+    for file in PACKAGE.rglob("*.py"):
+        parts = file.relative_to(PACKAGE).with_suffix("").parts
+        module = ".".join((PACKAGE.name, *parts))
+        modules[module] = ast.parse(file.read_text(encoding="utf-8"), filename=str(file))
+
+    graph: dict[str, set[str]] = {}
+    for module, tree in modules.items():
+        parts = module.split(".")
+        layer = parts[-1]
+        assert layer in (ROOT_LAYERS if len(parts) == 2 else LAYERS.keys() | {"__init__"})
+        graph[module] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+                assert node.func.id not in {"__import__", "eval", "exec"}
+            if isinstance(node, ast.Import):
+                dependencies = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                assert all(alias.name != "*" for alias in node.names)
+                target = node.module or ""
+                parent = module.rsplit(".", 1)[0]
+                dependency = (
+                    resolve_name("." * node.level + target, parent) if node.level else target
+                )
+                dependencies = (
+                    [dependency]
+                    if target
+                    else [f"{dependency}.{alias.name}" for alias in node.names]
+                )
+            else:
+                continue
+            for dependency in dependencies:
+                if not dependency.startswith(PACKAGE.name + "."):
+                    assert dependency != PACKAGE.name
+                    if layer in {"domain", "ports", "navigation", "api"}:
+                        assert dependency.split(".")[0] in {
+                            "dataclasses",
+                            "enum",
+                            "pathlib",
+                            "typing",
+                            "urllib",
+                            "uuid",
+                        }
+                    continue
+                assert dependency in modules, (module, dependency)
+                graph[module].add(dependency)
+                if layer in {"__main__", "shell"}:
+                    continue
+                target_parts = dependency.split(".")
+                if len(parts) == len(target_parts) == 3 and parts[1] != target_parts[1]:
+                    assert target_parts[-1] == "api" and layer not in {"domain", "api"}
+                else:
+                    assert target_parts[-1] in LAYERS.get(layer, set()), (module, dependency)
+    assert len(tuple(TopologicalSorter(graph).static_order())) == len(modules)
