@@ -61,7 +61,9 @@ def activate(root: Path, active: Path, environment: Path, build: int) -> None:
             check=True,
             timeout=600,
         )
-        subprocess.run([str(python_path(environment)), "-m", "pip", "check"], check=True, timeout=60)
+        subprocess.run(
+            [str(python_path(environment)), "-m", "pip", "check"], check=True, timeout=60
+        )
     subprocess.run(
         [str(python_path(environment)), "-m", "document_reviewer", "--smoke"],
         cwd=candidate,

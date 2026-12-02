@@ -37,7 +37,7 @@ class UpdatePanel(QWidget):
     ) -> None:
         super().__init__(window)
         self.app = app
-        self.window = window
+        self.host_window = window
         self.check = check
         self.stage = stage
         self.release: Release | None = None
@@ -59,7 +59,7 @@ class UpdatePanel(QWidget):
             QTimer.singleShot(0, self.activate)
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
-        if watched is self.window and event.type() == QEvent.Type.Close and self.worker:
+        if watched is self.host_window and event.type() == QEvent.Type.Close and self.worker:
             status(self.label, "Annulez la mise à jour avant de fermer.", "error")
             event.ignore()
             return True
@@ -78,14 +78,15 @@ class UpdatePanel(QWidget):
         self.downloading = release is not None
         if release is None:
             status(self.label, "Recherche de mise à jour…")
-            action: Callable[[Event], Release | None] = lambda _: self.check()
         else:
             status(self.label, f"Téléchargement du build {release.build}…")
 
-            def download(cancel: Event) -> None:
-                self.stage(release, cancel)
+        def action(cancel: Event) -> Release | None:
+            if release is None:
+                return self.check()
+            self.stage(release, cancel)
+            return None
 
-            action = download
         self.worker = UpdateWorker(action, self)
         self.worker.finished.connect(self.finished)
         self.button.setText("Annuler")
@@ -121,7 +122,7 @@ class UpdatePanel(QWidget):
 
     def restart(self) -> None:
         self.app.setQuitOnLastWindowClosed(False)
-        if self.window.close():
+        if self.host_window.close():
             self.app.exit(UPDATE_EXIT)
         else:
             self.app.setQuitOnLastWindowClosed(True)
