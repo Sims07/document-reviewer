@@ -4,15 +4,15 @@ Statut : brouillon. Ne pas inventer les choix métier manquants.
 
 | Champ | Valeur |
 |---|---|
-| Nom et dépôt GitHub | À renseigner |
+| Nom et dépôt GitHub | Document Reviewer — Sims07/document-reviewer |
 | Problème à résoudre | À renseigner |
 | Utilisateurs et parcours prioritaires | À renseigner |
 | Résultats attendus / indicateurs | À renseigner |
 | MVP et exclusions explicites | À renseigner |
-| Données et classification | À renseigner |
-| Contraintes légales, sécurité et confidentialité | À renseigner |
+| Données et classification | Données professionnelles confidentielles par défaut ; classification officielle à confirmer. |
+| Contraintes légales, sécurité et confidentialité | Aucun DAL/ADR réel ni URL interne dans GitHub ; local-first sur poste professionnel autorisé, aucun transfert externe non autorisé. Voir [sécurité](SECURITY_AND_OBSERVABILITY.md). |
 | Plateformes et navigateurs | À renseigner |
-| Hébergement, offline et coûts | À renseigner |
+| Hébergement, offline et coûts | MVP sans backend distant ni télémétrie ; navigation réseau vers les sources autorisées. Installation et politique du poste à valider. |
 | Responsabilités et validation | À renseigner |
 
 ## Modèle métier
