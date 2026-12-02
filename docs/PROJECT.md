@@ -26,3 +26,7 @@ Les standards du starter kit sont des propositions tant que ce cadrage et les AD
 
 ## Plateforme PWA
 Voir [ADR-0002](adr/0002-pwa-platform.md) et [ADR-0003](adr/0003-multi-window-review.md), ainsi que la [recette PWA](PWA_PROTOTYPE.md).
+
+## Expérimentation desktop
+
+[ADR-0004](adr/0004-wpf-webview2-feasibility.md) : tester deux vues WebView2 indépendantes avec WPF/PowerShell, sans remplacer la PWA avant validation sur poste autorisé.
