@@ -6,7 +6,11 @@ export function isSourceId(value: unknown): value is SourceId {
 }
 
 export function secureUrl(value: unknown): URL {
-  if (typeof value !== "string" || value.length > 4096 || /[\u0000-\u0020\u007f]/u.test(value)) {
+  if (
+    typeof value !== "string" ||
+    value.length > 4096 ||
+    /[\u0000-\u0020\u007f]/u.test(value)
+  ) {
     throw new Error("URL HTTPS invalide.");
   }
   const url = new URL(value);
@@ -25,14 +29,19 @@ export function navigationPolicy(value: unknown, additional: unknown) {
   for (const candidate of additional.trim().split(/\s+/u).filter(Boolean)) {
     const origin = secureUrl(candidate);
     if (origin.pathname !== "/" || origin.search || origin.hash) {
-      throw new Error("Une origine SSO doit contenir seulement le protocole et le domaine.");
+      throw new Error(
+        "Une origine SSO doit contenir seulement le protocole et le domaine.",
+      );
     }
     origins.add(origin.origin);
   }
   return { url: url.href, origins };
 }
 
-export function allowsNavigation(url: unknown, origins: ReadonlySet<string>): boolean {
+export function allowsNavigation(
+  url: unknown,
+  origins: ReadonlySet<string>,
+): boolean {
   try {
     return origins.has(secureUrl(url).origin);
   } catch {

@@ -4,7 +4,9 @@ import type { WorkspacePort } from "./review/ports/workspace";
 import "./shared/ui/design-system/tokens.css";
 
 declare global {
-  interface Window { reviewer: WorkspacePort; }
+  interface Window {
+    reviewer: WorkspacePort;
+  }
 }
 const root = document.getElementById("root");
 if (!root) throw new Error("Racine absente.");
