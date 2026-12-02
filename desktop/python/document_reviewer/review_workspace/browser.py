@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 
-from PySide6.QtCore import QObject, QUrl, Signal
+from PySide6.QtCore import QObject, Qt, QUrl, Signal
 from PySide6.QtWebEngineCore import (
     QWebEnginePage,
     QWebEngineProfile,
@@ -12,7 +12,7 @@ from PySide6.QtWebEngineCore import (
 )
 from PySide6.QtWebEngineWidgets import QWebEngineView
 
-from .navigation import origin
+from .navigation import origin, origin_address
 
 
 class OriginPolicy:
@@ -22,27 +22,49 @@ class OriginPolicy:
     def add(self, origins: set[tuple[str, int]]) -> None:
         self.allowed = self.allowed.union(origins)
 
+    def replace(self, origins: set[tuple[str, int]]) -> None:
+        self.allowed = frozenset(origins)
+
     def permits(self, url: QUrl) -> bool:
-        try:
-            return (
-                url.isValid()
-                and origin(bytes(url.toEncoded().data()).decode("ascii")) in self.allowed
-            )
-        except ValueError:
-            return False
+        return request_origin(url) in self.allowed
+
+
+def request_origin(url: QUrl) -> tuple[str, int] | None:
+    try:
+        if url.isValid():
+            return origin(bytes(url.toEncoded().data()).decode("ascii"))
+    except ValueError:
+        pass
+    return None
 
 
 class Interceptor(QWebEngineUrlRequestInterceptor):
+    origin_blocked = Signal(str)
+
     def __init__(self, policy: OriginPolicy, parent: QObject) -> None:
         super().__init__(parent)
         self.policy = policy
+        self.reported: set[tuple[str, int]] = set()
 
     def interceptRequest(self, info: QWebEngineUrlRequestInfo) -> None:
-        info.block(not self.policy.permits(info.requestUrl()))
+        if info.resourceType() == QWebEngineUrlRequestInfo.ResourceType.ResourceTypeMainFrame:
+            self.reported.clear()
+        candidate = request_origin(info.requestUrl())
+        allowed = candidate in self.policy.allowed
+        info.block(not allowed)
+        if (
+            not allowed
+            and candidate is not None
+            and candidate not in self.reported
+            and len(self.reported) < 32
+        ):
+            self.reported.add(candidate)
+            self.origin_blocked.emit(origin_address(candidate))
 
 
 class SourcePage(QWebEnginePage):
     blocked = Signal()
+    origin_blocked = Signal(str)
 
     def __init__(
         self, profile: QWebEngineProfile, view: QWebEngineView, policy: OriginPolicy
@@ -79,6 +101,9 @@ class SourcePage(QWebEnginePage):
         allowed = candidate.toString() == "about:blank" or self.policy.permits(candidate)
         if not allowed and is_main_frame:
             self.blocked.emit()
+            rejected = request_origin(candidate)
+            if rejected is not None:
+                self.origin_blocked.emit(origin_address(rejected))
         return allowed
 
     def chooseFiles(
@@ -96,8 +121,10 @@ def create_browser(owner: QObject) -> tuple[QWebEngineView, SourcePage, OriginPo
     policy = OriginPolicy()
     profile = QWebEngineProfile(owner)
     profile.setHttpCacheType(QWebEngineProfile.HttpCacheType.MemoryHttpCache)
-    profile.setUrlRequestInterceptor(Interceptor(policy, profile))
+    interceptor = Interceptor(policy, profile)
+    profile.setUrlRequestInterceptor(interceptor)
     page = SourcePage(profile, view, policy)
+    interceptor.origin_blocked.connect(page.origin_blocked, Qt.ConnectionType.QueuedConnection)
     view.setPage(page)
     view.setAcceptDrops(False)
     return view, page, policy

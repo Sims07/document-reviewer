@@ -3,18 +3,15 @@ from hashlib import sha256
 from pathlib import Path
 from uuid import UUID
 
-from PySide6.QtCore import QThread, Signal
+from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtWidgets import (
-    QCheckBox,
     QFileDialog,
-    QHBoxLayout,
     QLabel,
-    QPushButton,
     QVBoxLayout,
     QWidget,
 )
 
-from ..design_system import heading, status
+from ..design_system import CompactToolbar, status
 from .api import DocumentRevisionId
 from .application import export_word_pdf
 from .domain import Pagination
@@ -64,6 +61,8 @@ class DocumentPanel(QWidget):
         docx_reader: Callable[[Path], tuple[bytes, str]],
         reader: DocumentReader,
         reader_widget: QWidget,
+        change_zoom: Callable[[int], None],
+        toggle_maximize: Callable[[], None],
     ) -> None:
         super().__init__()
         self.converter = converter
@@ -74,18 +73,23 @@ class DocumentPanel(QWidget):
         self.current_path: Path | None = None
         self.message = QLabel("Ouvrez un fichier PDF ou DOCX.")
         self.message.setWordWrap(True)
-        self.open_button = QPushButton("Ouvrir un document…")
-        self.word_export = QCheckBox("Exporter en PDF avec Word Desktop (optionnel)")
+        self.message.setTextFormat(Qt.TextFormat.PlainText)
+        self.toolbar = CompactToolbar("Document", "Autres actions du document")
+        self.open_button = self.toolbar.command("Ouvrir un document…", self.open_document, "↥")
+        self.maximize_action = self.toolbar.command("Maximiser le document", toggle_maximize, "⤢")
+        self.toolbar.command("Réduire le zoom du document", lambda: change_zoom(-10), "−")
+        self.toolbar.command("Agrandir le zoom du document", lambda: change_zoom(10), "+")
+        self.toolbar.command("Réinitialiser le zoom du document", lambda: change_zoom(0), "1:1")
+        self.word_export = self.toolbar.command(
+            "Exporter en PDF avec Word Desktop (optionnel)", lambda: None
+        )
+        self.word_export.setCheckable(True)
         layout = QVBoxLayout(self)
-        layout.addWidget(heading("Document"))
-        controls = QHBoxLayout()
-        controls.addWidget(self.open_button)
-        controls.addStretch()
-        layout.addLayout(controls)
-        layout.addWidget(self.word_export)
+        layout.setContentsMargins(3, 3, 3, 3)
+        layout.setSpacing(3)
+        layout.addWidget(self.toolbar)
         layout.addWidget(reader_widget, 1)
         layout.addWidget(self.message)
-        self.open_button.clicked.connect(self.open_document)
 
     def open_document(self) -> None:
         name, _ = QFileDialog.getOpenFileName(

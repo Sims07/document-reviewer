@@ -1,24 +1,23 @@
 """Desktop composition root for campaigns and the three-pane review workspace."""
 
+from functools import partial
 from pathlib import Path
 from uuid import UUID
 
-from PySide6.QtCore import QObject, QStandardPaths, Qt, QTimer
-from PySide6.QtGui import QAction, QCloseEvent
+from PySide6.QtCore import QObject, QSize, QStandardPaths, Qt, QTimer
+from PySide6.QtGui import QAction, QCloseEvent, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QDockWidget,
     QFileDialog,
-    QHBoxLayout,
     QLabel,
     QMainWindow,
     QMessageBox,
-    QPushButton,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
 
-from .design_system import splitter, status
+from .design_system import CompactToolbar, status
 from .review_campaign.adapters import LocalDocumentInspector, SQLiteCampaignStore
 from .review_campaign.api import CampaignId, DalId, ReviewItemSummary, ReviewStatus
 from .review_campaign.application import CampaignService, MissingDocumentError
@@ -27,6 +26,7 @@ from .review_findings.adapters.excel_exporter import OpenpyxlReadingSheetWriter
 from .review_findings.application import ReviewFindings, campaign_export_targets
 from .review_findings.domain import DocumentAnchor, PageProvenance
 from .review_findings.ui import ReviewFindingsPanel
+from .review_layout import ReviewArrangement, ReviewLayout
 from .review_workspace.adapters import (
     SQLiteReferenceCatalog,
     WordComConverter,
@@ -38,6 +38,17 @@ from .review_workspace.document_ui import DocumentPanel
 from .review_workspace.docx_ui import DocxPreview
 from .review_workspace.pdf_ui import QtDocumentReader
 from .review_workspace.source_ui import SourcePanel
+from .workspace_preferences import WorkspacePreferences
+
+
+class WorkspacePages(QStackedWidget):
+    def __init__(self) -> None:
+        super().__init__()
+        self.currentChanged.connect(self.updateGeometry)
+
+    def minimumSizeHint(self) -> QSize:
+        current = self.currentWidget()
+        return current.minimumSizeHint() if current is not None else super().minimumSizeHint()
 
 
 class Workspace(QMainWindow):
@@ -54,7 +65,14 @@ class Workspace(QMainWindow):
         preview = DocxPreview(profiles)
         reader = QtDocumentReader(preview)
         self.reader = reader
-        self.document = DocumentPanel(WordComConverter(), read_docx_preview, reader, reader)
+        self.document = DocumentPanel(
+            WordComConverter(),
+            read_docx_preview,
+            reader,
+            reader,
+            self.change_document_zoom,
+            partial(self.maximize_panel, "document"),
+        )
         preview.finished.connect(self.document.preview_finished)
         if database is None:
             app_data = Path(
@@ -63,6 +81,11 @@ class Workspace(QMainWindow):
                 )
             )
             database = app_data / "reviews.sqlite3"
+        self.preferences = WorkspacePreferences(database.with_name("review-workspace.ini"))
+        self.document_zoom = self.preferences.integer("display/document-zoom", 0, 0, 250)
+        if 0 < self.document_zoom < 50:
+            self.document_zoom = 0
+        self.reader.set_zoom(self.document_zoom)
         store = SQLiteCampaignStore(database)
         self.references = SQLiteReferenceCatalog(database)
         self.campaigns = CampaignService(store, self.references, LocalDocumentInspector())
@@ -70,10 +93,8 @@ class Workspace(QMainWindow):
         self.home.open_item.connect(self.open_item)
         self.home.campaign_selected.connect(self.remember_campaign)
         self.home.export_campaign.connect(self.export_campaign_findings)
-        self.stack = QStackedWidget()
+        self.stack = WorkspacePages()
         self.stack.addWidget(self.home)
-        horizontal = splitter(Qt.Orientation.Horizontal)
-        vertical = splitter(Qt.Orientation.Vertical)
         self.sources: dict[str, SourcePanel] = {}
         for name, kind in (("MegaOPEX", "megaopex"), ("Confluence", "confluence")):
             view, browser_page, policy = create_browser(profiles)
@@ -81,61 +102,138 @@ class Workspace(QMainWindow):
                 name,
                 kind,
                 view,
-                policy.add,
+                policy.replace,
                 self.references.save_reference,
                 self.references.remove_reference,
+                self.preferences.text(f"access/{kind}"),
+                partial(self.save_source_access, kind),
+                partial(self.save_source_zoom, kind),
+                partial(self.maximize_panel, kind),
             )
             browser_page.blocked.connect(panel.navigation_blocked)
-            vertical.addWidget(panel)
+            browser_page.origin_blocked.connect(panel.report_blocked_site)
+            panel.set_zoom(
+                self.preferences.integer(f"display/{kind}-zoom", 100, 50, 250), persist=False
+            )
             self.sources[kind] = panel
-        horizontal.addWidget(self.document)
-        horizontal.addWidget(vertical)
-        horizontal.setSizes([650, 790])
-        vertical.setSizes([450, 450])
+        self.review_layout = ReviewLayout(
+            self.document,
+            self.sources["megaopex"],
+            self.sources["confluence"],
+            self.preferences,
+        )
 
         self.current_id: UUID | None = None
         self.current_selection: DocumentSelection | None = None
         self.current_campaign: CampaignId | None = None
         self.findings_dock: QDockWidget | None = None
         self.findings_panel: ReviewFindingsPanel | None = None
-        self.findings_action: QAction | None = None
-        self.navigation_label = QLabel("Aucun DAL sélectionné")
-        controls = QHBoxLayout()
-        self.back_button = QPushButton("Tableau de bord")
-        self.previous_button = QPushButton("DAL précédent")
-        self.next_button = QPushButton("DAL suivant")
-        self.next_open_button = QPushButton("Prochain non terminé")
-        self.finish_button = QPushButton("Terminer et passer au suivant")
-        self.reopen_button = QPushButton("Rouvrir la relecture")
-        self.export_campaign_button = QPushButton("Exporter les FDL de la campagne…")
-        for button in (
-            self.back_button,
-            self.previous_button,
-            self.next_button,
-            self.next_open_button,
-            self.finish_button,
-            self.reopen_button,
-            self.export_campaign_button,
+        self.toolbar = CompactToolbar("Aucun DAL sélectionné", "Actions de relecture")
+        self.navigation_label = self.toolbar.title
+        self.back_button = self.toolbar.command("Tableau de bord", self.show_home, "⌂")
+        self.previous_button = self.toolbar.command(
+            "DAL précédent", lambda: self.move_item(-1), "←"
+        )
+        self.next_button = self.toolbar.command("DAL suivant", lambda: self.move_item(1), "→")
+        self.findings_action = self.toolbar.command("Remarques", self.toggle_findings, "✎")
+        self.findings_action.setEnabled(False)
+        self.finish_button = self.toolbar.command(
+            "Terminer et passer au suivant", self.finish_and_next, "✓"
+        )
+        self.next_open_button = self.toolbar.command("Prochain non terminé", self.open_next_todo)
+        self.reopen_button = self.toolbar.command("Rouvrir la relecture", self.reopen_current)
+        self.export_campaign_button = self.toolbar.command(
+            "Exporter les FDL de la campagne…", self.export_campaign_findings
+        )
+        self.arrangement_actions: dict[ReviewArrangement, QAction] = {}
+        for arrangement, label in (
+            (ReviewArrangement.TRIPTYCH, "Disposition · Triptyque"),
+            (ReviewArrangement.MEGAOPEX, "Disposition · Comparer DAL et MegaOPEX"),
+            (ReviewArrangement.CONFLUENCE, "Disposition · Comparer DAL et Confluence"),
         ):
-            controls.addWidget(button)
+            action = self.toolbar.command(label, partial(self.review_layout.select, arrangement))
+            action.setCheckable(True)
+            self.arrangement_actions[arrangement] = action
+        self.restore_layout_action = self.toolbar.command(
+            "Restaurer la disposition (Échap)", self.review_layout.restore
+        )
+        self.escape = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)
+        self.escape.activated.connect(self.review_layout.restore)
+        self.review_layout.changed.connect(self.update_layout_actions)
+        self.stack.currentChanged.connect(self.update_layout_actions)
+        self.update_layout_actions()
+        self.compact_action = self.toolbar.command("Commandes dans les menus", self.toggle_compact)
+        self.compact_action.setCheckable(True)
+        self.set_compact(self.preferences.text("display/compact") == "true")
+        self.toolbar.command("Réinitialiser les préférences d’affichage", self.reset_display)
+
         review_page = QWidget()
         layout = QVBoxLayout(review_page)
-        layout.addLayout(controls)
-        layout.addWidget(self.navigation_label)
-        layout.addWidget(horizontal, 1)
+        layout.setContentsMargins(5, 5, 5, 5)
+        layout.setSpacing(4)
+        layout.addWidget(self.toolbar)
+        layout.addWidget(self.review_layout, 1)
         self.stack.addWidget(review_page)
         self.setCentralWidget(self.stack)
         self.message = QLabel()
         self.statusBar().addWidget(self.message)
-        self.back_button.clicked.connect(self.show_home)
-        self.previous_button.clicked.connect(lambda: self.move_item(-1))
-        self.next_button.clicked.connect(lambda: self.move_item(1))
-        self.next_open_button.clicked.connect(self.open_next_todo)
-        self.finish_button.clicked.connect(self.finish_and_next)
-        self.reopen_button.clicked.connect(self.reopen_current)
-        self.export_campaign_button.clicked.connect(self.export_campaign_findings)
         self._update_actions()
         self._restore_selection()
+
+    def save_source_access(self, kind: str, value: str) -> bool:
+        return self.preferences.write(f"access/{kind}", value, immediate=True)
+
+    def save_source_zoom(self, kind: str, percent: int) -> None:
+        self.preferences.write(f"display/{kind}-zoom", str(percent))
+
+    def maximize_panel(self, key: str) -> None:
+        self.review_layout.toggle_maximize(key)
+
+    def update_layout_actions(self) -> None:
+        for mode, action in self.arrangement_actions.items():
+            action.setChecked(self.review_layout.arrangement == mode)
+        active = self.review_layout.maximized
+        self.restore_layout_action.setVisible(active is not None)
+        self.escape.setEnabled(active is not None and self.stack.currentIndex() == 1)
+        buttons = {"document": self.document.maximize_action}
+        buttons.update((key, panel.maximize_action) for key, panel in self.sources.items())
+        for key, action in buttons.items():
+            action.setText("Restaurer la disposition" if key == active else "Maximiser le panneau")
+
+    def change_document_zoom(self, delta: int) -> None:
+        self.document_zoom = min(250, max(50, (self.document_zoom or 100) + delta)) if delta else 0
+        self.reader.set_zoom(self.document_zoom)
+        self.preferences.write("display/document-zoom", str(self.document_zoom))
+        label = f"{self.document_zoom} %" if self.document_zoom else "par défaut"
+        status(self.message, f"Zoom du document · {label}", "success")
+
+    def set_compact(self, enabled: bool) -> None:
+        self.compact_action.setChecked(enabled)
+        for bar in (
+            self.toolbar,
+            self.document.toolbar,
+            *(p.toolbar for p in self.sources.values()),
+        ):
+            bar.set_compact(enabled)
+
+    def toggle_compact(self) -> None:
+        enabled = self.compact_action.isChecked()
+        self.set_compact(enabled)
+        self.preferences.write("display/compact", "true" if enabled else "false")
+
+    def reset_display(self) -> None:
+        self.preferences.reset_display()
+        self.review_layout.reset()
+        self.set_compact(False)
+        self.document_zoom = 0
+        self.reader.set_zoom(0)
+        for panel in self.sources.values():
+            panel.set_zoom(100, persist=False)
+        status(self.message, "Préférences d’affichage réinitialisées.", "success")
+
+    def toggle_findings(self) -> None:
+        if self.findings_dock is not None:
+            self.findings_dock.setVisible(not self.findings_dock.isVisible())
 
     def remember_campaign(self, campaign_id: object) -> None:
         if isinstance(campaign_id, UUID):
@@ -230,6 +328,7 @@ class Workspace(QMainWindow):
             f"{item.name} · version du DAL {item.document_version or 'non renseignée'} · "
             f"campagne {campaign.name if campaign else 'inconnue'}"
         )
+        self.navigation_label.setToolTip(self.navigation_label.text())
         self.document.load(path, self.document.word_export.isChecked())
         if self.review_findings is not None:
             self.attach_review_findings(item.campaign_id, item.dal_id)
@@ -280,7 +379,8 @@ class Workspace(QMainWindow):
     def finish_and_next(self) -> None:
         if self.current_id is None:
             return
-        self.campaigns.set_status(self.current_id, True)
+        item = self.campaigns.set_status(self.current_id, True)
+        self._update_actions(item.status)
         self.open_next_todo()
         self.home.refresh_table()
 
@@ -298,6 +398,7 @@ class Workspace(QMainWindow):
         self.finish_button.setEnabled(active and state is not ReviewStatus.DONE)
         self.reopen_button.setEnabled(active and state is ReviewStatus.DONE)
         self.export_campaign_button.setEnabled(self.current_campaign is not None)
+        self.findings_action.setEnabled(active and self.findings_dock is not None)
 
     def attach_review_findings(self, campaign_id: CampaignId, dal_id: DalId) -> None:
         if self.review_findings is None:
@@ -306,8 +407,6 @@ class Workspace(QMainWindow):
             self.reader.revision_changed.disconnect(self.findings_panel.refresh)
             self.reader.text.selectionChanged.disconnect(self.findings_panel.refresh_action_state)
         if self.findings_dock is not None:
-            if self.findings_action is not None:
-                self.menuBar().removeAction(self.findings_action)
             self.removeDockWidget(self.findings_dock)
             self.findings_dock.deleteLater()
         panel = ReviewFindingsPanel(
@@ -330,8 +429,6 @@ class Workspace(QMainWindow):
         dock.setAllowedAreas(Qt.DockWidgetArea.RightDockWidgetArea)
         dock.hide()
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, dock)
-        self.findings_action = dock.toggleViewAction()
-        self.menuBar().addAction(self.findings_action)
         self.findings_panel = panel
         self.findings_dock = dock
 
@@ -418,4 +515,8 @@ class Workspace(QMainWindow):
             status(self.message, "Attendez la fin de l’ouverture du document.", "error")
             event.ignore()
         else:
+            if not self.preferences.sync():
+                status(
+                    self.message, "Impossible d’enregistrer les préférences d’affichage.", "error"
+                )
             super().closeEvent(event)

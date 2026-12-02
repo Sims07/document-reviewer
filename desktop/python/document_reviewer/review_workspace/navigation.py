@@ -103,3 +103,9 @@ def stable_reference(value: str) -> str:
                 "Cette adresse contient un paramètre sensible ; corrigez-la avant association."
             )
     return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, parsed.query, ""))
+
+
+def origin_address(site: tuple[str, int]) -> str:
+    host, port = site
+    authority = f"[{host}]" if ":" in host else host
+    return f"https://{authority}" if port == 443 else f"https://{authority}:{port}"

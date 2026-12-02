@@ -1,20 +1,26 @@
+from contextlib import contextmanager
 from pathlib import Path
 from uuid import UUID
 from zipfile import ZipFile
 
 import pytest
-from PySide6.QtCore import QObject, Qt, QUrl
+from PySide6.QtCore import QObject, Qt, QTimer, QUrl
 from PySide6.QtGui import QPainter, QPdfWriter
-from PySide6.QtWebEngineCore import QWebEnginePage
+from PySide6.QtTest import QSignalSpy
+from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineUrlRequestInfo
 from PySide6.QtWebEngineWidgets import QWebEngineView
-from PySide6.QtWidgets import QSplitter
+from PySide6.QtWidgets import QMessageBox, QSplitter, QToolButton
+from shiboken6 import delete
 
+from document_reviewer.design_system import install
 from document_reviewer.review_campaign.adapters import LocalDocumentInspector, SQLiteCampaignStore
 from document_reviewer.review_campaign.application import CampaignService
+from document_reviewer.review_layout import ReviewArrangement
 from document_reviewer.review_workspace.adapters import SQLiteReferenceCatalog
-from document_reviewer.review_workspace.browser import SourcePage
+from document_reviewer.review_workspace.browser import Interceptor, SourcePage
 from document_reviewer.review_workspace.docx_ui import PreviewPage, preview_resource_allowed
 from document_reviewer.review_workspace.navigation import origin
+from document_reviewer.review_workspace.source_access_ui import SourceAccessDialog, site_address
 from document_reviewer.review_workspace.source_ui import SourcePanel
 from document_reviewer.shell import Workspace
 from package_desktop import build
@@ -37,18 +43,30 @@ def test_reject_unsafe_url(address):
         origin(address)
 
 
-@pytest.fixture
-def workspace(qtbot):
-    owner = QObject()
-    window = Workspace(owner)
-    qtbot.addWidget(window)
-    yield window
-    # Qt requires a profile to outlive its pages.
-    window.destroy()
-    from shiboken6 import delete
+@pytest.fixture(scope="module", autouse=True)
+def desktop_style(qapp):
+    install(qapp)
 
-    delete(window)
-    delete(owner)
+
+@contextmanager
+def open_workspace(database):
+    owner = QObject()
+    window = Workspace(owner, database)
+    try:
+        yield window
+    finally:
+        if window.document.job is not None:
+            window.document.job.wait()
+        window.close()
+        # Qt requires a profile to outlive its pages.
+        delete(window)
+        delete(owner)
+
+
+@pytest.fixture
+def workspace(tmp_path):
+    with open_workspace(tmp_path / "reviews.sqlite3") as window:
+        yield window
 
 
 def test_native_splitters_and_profiles(workspace):
@@ -153,26 +171,19 @@ def test_workspace_restores_selected_campaign_and_dal(qtbot, tmp_path):
     )
     references.save_reference("confluence", item.item_id, "https://example.invalid/wiki/dal", "DAL")
 
-    owner = QObject()
-    window = Workspace(owner, database)
-    qtbot.addWidget(window)
-    window.show()
-    qtbot.waitUntil(lambda: window.current_id == item.item_id)
-    qtbot.waitUntil(lambda: window.document.job is None)
-    assert window.stack.currentIndex() == 1
-    assert window.current_selection is not None
-    assert window.current_selection.revision_id == item.revision.revision_id
-    assert "Reprise après fermeture" in window.navigation_label.text()
-    assert window.sources["megaopex"].address.text() == "https://example.invalid/catalogue/dal"
-    assert window.sources["confluence"].address.text() == "https://example.invalid/wiki/dal"
-    assert window.reader.text.toPlainText() == "DAL synthétique"
-    for source_panel in window.sources.values():
-        source_panel.view.stop()
-    window.destroy()
-    from shiboken6 import delete
-
-    delete(window)
-    delete(owner)
+    with open_workspace(database) as window:
+        window.show()
+        qtbot.waitUntil(lambda: window.current_id == item.item_id)
+        qtbot.waitUntil(lambda: window.document.job is None)
+        assert window.stack.currentIndex() == 1
+        assert window.current_selection is not None
+        assert window.current_selection.revision_id == item.revision.revision_id
+        assert "Reprise après fermeture" in window.navigation_label.text()
+        assert window.sources["megaopex"].address.text() == "https://example.invalid/catalogue/dal"
+        assert window.sources["confluence"].address.text() == "https://example.invalid/wiki/dal"
+        assert window.reader.text.toPlainText() == "DAL synthétique"
+        for source_panel in window.sources.values():
+            source_panel.view.stop()
 
 
 def test_package_is_reproducible(tmp_path):
@@ -187,9 +198,13 @@ def test_package_is_reproducible(tmp_path):
         "WINDOWS.md",
         "requirements.lock",
         "document_reviewer/__main__.py",
+        "document_reviewer/review_layout.py",
+        "document_reviewer/workspace_preferences.py",
+        "document_reviewer/review_workspace/source_access_ui.py",
         "document_reviewer/preview_assets/preview.js",
     } <= names
     assert all(name.startswith("document_reviewer/") or "/" not in name for name in names)
+    assert not any(name.endswith(".ini") for name in names)
 
 
 def test_splitter_keyboard(workspace, qtbot):
@@ -236,3 +251,220 @@ def test_rich_docx_with_field_and_table(workspace, qtbot, tmp_path):
     qtbot.waitUntil(lambda: bool(results))
     assert results == [True]
     assert source.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    ("arrangement", "visible"),
+    [
+        (ReviewArrangement.TRIPTYCH, {"document", "megaopex", "confluence"}),
+        (ReviewArrangement.MEGAOPEX, {"document", "megaopex"}),
+        (ReviewArrangement.CONFLUENCE, {"document", "confluence"}),
+    ],
+)
+def test_arrangement_and_maximize_keep_live_views(workspace, qtbot, arrangement, visible):
+    workspace.stack.setCurrentIndex(1)
+    workspace.show()
+    workspace.activateWindow()
+    layout = workspace.review_layout
+    views = {name: panel.view for name, panel in workspace.sources.items()}
+    views["document"] = workspace.reader.preview.view
+    pages = {name: view.page() for name, view in views.items()}
+    profiles = {name: page.profile() for name, page in pages.items()}
+    for view in views.values():
+        view.setZoomFactor(1.3)
+    workspace.reader.show_text("Une sélection dans le DAL synthétique")
+    workspace.reader.text.selectAll()
+    item = UUID(int=1)
+    workspace.current_id = item
+
+    qtbot.waitUntil(workspace.isActiveWindow)
+    load_spies = [QSignalSpy(view.loadStarted) for view in views.values()]
+    url_spies = [QSignalSpy(view.urlChanged) for view in views.values()]
+    workspace.arrangement_actions[arrangement].trigger()
+    assert layout.arrangement == arrangement
+    assert {key for key, panel in layout.panels.items() if panel.isVisible()} == visible
+    actions = {"document": workspace.document.maximize_action}
+    actions.update({key: panel.maximize_action for key, panel in workspace.sources.items()})
+    for key in visible:
+        actions[key].trigger()
+        assert {k for k, panel in layout.panels.items() if panel.isVisible()} == {key}
+        assert actions[key].text() == "Restaurer la disposition"
+        if key == "document":
+            qtbot.keyClick(workspace, Qt.Key.Key_Escape)
+        else:
+            actions[key].trigger()
+        assert layout.maximized is None
+        assert {k for k, panel in layout.panels.items() if panel.isVisible()} == visible
+
+    qtbot.wait(80)
+    for name, view in views.items():
+        assert view.page() is pages[name]
+        assert view.page().profile() is profiles[name]
+        assert view.zoomFactor() == 1.3
+    assert all(spy.count() == 0 for spy in load_spies + url_spies)
+    assert (
+        workspace.reader.text.textCursor().selectedText() == "Une sélection dans le DAL synthétique"
+    )
+    assert workspace.current_id == item
+
+
+def test_preference_restart_and_reset_keep_source_approvals(tmp_path, qtbot, monkeypatch):
+    database = tmp_path / "synthetic.sqlite3"
+    address = "https://sso.example.invalid:444"
+    main = "https://reference.example.invalid"
+    with open_workspace(database) as workspace:
+        workspace.stack.setCurrentIndex(1)
+        workspace.show()
+        horizontal = workspace.review_layout.horizontal
+        vertical = workspace.review_layout.vertical
+        qtbot.keyClick(horizontal.handle(1), Qt.Key.Key_Right)
+        qtbot.keyClick(vertical.handle(1), Qt.Key.Key_Down)
+        ratios = tuple(
+            workspace.preferences.text(f"display/{key}") for key in ("horizontal", "vertical")
+        )
+        assert all(ratios)
+        workspace.arrangement_actions[ReviewArrangement.MEGAOPEX].trigger()
+        workspace.compact_action.trigger()
+        workspace.sources["megaopex"].set_zoom(130)
+        workspace.sources["confluence"].set_zoom(90)
+        workspace.change_document_zoom(20)
+        source = workspace.sources["megaopex"]
+        advanced = SourceAccessDialog(source.source_name, "", set(), source._update_access, source)
+        advanced.primary.setText(main + "/page")
+        advanced.approve.click()
+        assert advanced.error.property("state") == "error"
+        assert not source.view.page().policy.permits(QUrl(main))
+        advanced.primary.setText(main)
+        advanced.approve.click()
+        assert source.view.page().policy.permits(QUrl(main))
+        source.report_blocked_site(address)
+        monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.StandardButton.Yes)
+        source.review_blocked.trigger()
+        workspace.document.maximize_action.trigger()
+
+    with open_workspace(database) as workspace:
+        workspace.stack.setCurrentIndex(1)
+        workspace.show()
+        assert workspace.review_layout.arrangement == ReviewArrangement.MEGAOPEX
+        assert workspace.review_layout.maximized is None
+        assert (
+            tuple(
+                workspace.preferences.text(f"display/{key}") for key in ("horizontal", "vertical")
+            )
+            == ratios
+        )
+        assert workspace.toolbar.compact
+        assert workspace.document.toolbar.compact
+        first = workspace.sources["megaopex"]
+        second = workspace.sources["confluence"]
+        assert first.view.zoomFactor() == 1.3
+        assert second.view.zoomFactor() == 0.9
+        assert workspace.reader.preview.view.zoomFactor() == 1.2
+        assert workspace.reader.view.zoomFactor() == 1.2
+        assert first.view.page().policy.permits(QUrl(address + "/login"))
+        assert first.view.page().policy.permits(QUrl(main))
+        assert not second.view.page().policy.permits(QUrl(address))
+        workspace.reset_display()
+        assert not workspace.toolbar.compact
+        assert workspace.review_layout.arrangement == ReviewArrangement.TRIPTYCH
+        assert first.view.zoomFactor() == second.view.zoomFactor() == 1.0
+        assert workspace.reader.preview.view.zoomFactor() == 1.0
+        assert first.view.page().policy.permits(QUrl(address))
+        assert not workspace.preferences.text("display/horizontal")
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "https://user@example.invalid",
+        "https://example.invalid/page",
+        "https://example.invalid?token=synthetic",
+        "https://example.invalid#fragment",
+        "http://example.invalid",
+        "https://example.invalid:0",
+    ],
+)
+def test_advanced_access_only_accepts_https_site_addresses(address):
+    with pytest.raises(ValueError):
+        site_address(address)
+
+
+def test_blocked_requests_expose_only_origin_and_wait_for_approval(workspace, monkeypatch):
+    source = workspace.sources["megaopex"]
+    page = source.view.page()
+    site = "https://sso.example.invalid"
+    url = QUrl(site + "/login?token=synthetic")
+    local = QUrl("file:///synthetic")
+    nav = QWebEnginePage.NavigationType.NavigationTypeRedirect
+    original = QSignalSpy(page.origin_blocked)
+    assert not page.acceptNavigationRequest(url, nav, True)
+    assert not page.acceptNavigationRequest(local, nav, True)
+    assert original.count() == 1
+    assert original.at(0) == [site]
+    assert source.review_blocked.isVisible()
+    monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.StandardButton.No)
+    source.review_blocked.trigger()
+    assert not page.policy.permits(url)
+    assert not workspace.preferences.text("access/megaopex")
+    monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.StandardButton.Yes)
+    source.review_blocked.trigger()
+    assert page.acceptNavigationRequest(url, nav, True)
+    assert workspace.preferences.text("access/megaopex").strip() == site
+    assert not source.review_blocked.isVisible()
+    assert not page.policy.permits(QUrl("https://sso.example.invalid:444"))
+
+    class Resource:
+        def requestUrl(self):
+            return QUrl("https://resources.example.invalid/file?secret=synthetic")
+
+        def resourceType(self):
+            return QWebEngineUrlRequestInfo.ResourceType.ResourceTypeImage
+
+        def block(self, value):
+            self.blocked = value
+
+    interceptor = Interceptor(page.policy, source)
+    spy = QSignalSpy(interceptor.origin_blocked)
+    resource = Resource()
+    interceptor.interceptRequest(resource)
+    interceptor.interceptRequest(resource)
+    assert resource.blocked
+    assert spy.count() == 1
+    assert spy.at(0) == ["https://resources.example.invalid"]
+
+
+def test_toolbar_keyboard_overflow_and_document_option(workspace, qtbot):
+    workspace.stack.setCurrentIndex(1)
+    workspace.show()
+    workspace.activateWindow()
+    bar = workspace.sources["megaopex"].toolbar
+    assert not workspace.sources["megaopex"].address.isVisible()
+    address_button = next(
+        button
+        for button in bar.findChildren(QToolButton)
+        if button.accessibleName() == "Afficher ou modifier l’adresse"
+    )
+    assert address_button.isVisible()
+    workspace.resize(640, 640)
+    qtbot.waitUntil(
+        lambda: any(action.text() == "Réinitialiser le zoom" for action in bar.menu.actions())
+    )
+    workspace.compact_action.trigger()
+    assert not address_button.isVisible()
+    assert bar.more.focusPolicy() == Qt.FocusPolicy.StrongFocus
+    bar.more.setFocus()
+    menu_seen = []
+
+    def dismiss_menu():
+        menu_seen.append(bar.menu.isVisible())
+        qtbot.keyClick(bar.menu, Qt.Key.Key_Escape)
+
+    QTimer.singleShot(0, dismiss_menu)
+    qtbot.keyClick(bar.more, Qt.Key.Key_Space)
+    qtbot.waitUntil(lambda: bool(menu_seen))
+    assert menu_seen == [True]
+    assert not bar.menu.isVisible()
+    option = workspace.document.word_export
+    assert not option.isChecked()
+    option.trigger()
+    assert option.isChecked()

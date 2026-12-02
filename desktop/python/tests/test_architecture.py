@@ -16,12 +16,21 @@ LAYERS = {
     "ui": {"application", "domain", "ports", "api", "design_system"},
     "local_file": {"ports"},
     "browser": {"navigation"},
-    "source_ui": {"navigation", "design_system"},
+    "source_ui": {"navigation", "design_system", "source_access_ui"},
+    "source_access_ui": {"navigation", "design_system"},
     "document_ui": {"application", "domain", "ports", "local_file", "design_system", "api"},
     "pdf_ui": {"domain", "ports", "docx_ui", "api"},
     "docx_ui": {"ports"},
 }
-ROOT_LAYERS = {"__main__", "shell", "design_system", "__init__"}
+ROOT_LAYERS = {
+    "__main__",
+    "shell",
+    "design_system",
+    "__init__",
+    "review_layout",
+    "workspace_preferences",
+}
+ROOT_DEPENDENCIES = {"review_layout": {"workspace_preferences"}, "workspace_preferences": set()}
 
 
 def test_python_boundaries() -> None:
@@ -76,6 +85,9 @@ def test_python_boundaries() -> None:
                 if layer in {"__main__", "shell"}:
                     continue
                 target_parts = dependency.split(".")
+                if layer in ROOT_DEPENDENCIES:
+                    assert target_parts[-1] in ROOT_DEPENDENCIES[layer] | {"design_system"}
+                    continue
                 if target_parts[1] == "design_system":
                     continue
                 if parts[1] != target_parts[1]:
