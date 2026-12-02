@@ -18,3 +18,5 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 .coverage
+
+/desktop/python/document_reviewer/preview_assets/

@@ -9,6 +9,7 @@ from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QSplitter
 
 from document_reviewer.review_workspace.browser import SourcePage
+from document_reviewer.review_workspace.docx_ui import PreviewPage, preview_resource_allowed
 from document_reviewer.review_workspace.navigation import origin
 from document_reviewer.review_workspace.source_ui import SourcePanel
 from document_reviewer.shell import Workspace
@@ -48,7 +49,20 @@ def workspace(qtbot):
 
 def test_native_splitters_and_profiles(workspace):
     assert [split.count() for split in workspace.findChildren(QSplitter)] == [2, 2]
-    first, second = [view.page() for view in workspace.findChildren(QWebEngineView)]
+    pages = [view.page() for view in workspace.findChildren(QWebEngineView)]
+    first, second = [page for page in pages if isinstance(page, SourcePage)]
+    preview = next(page for page in pages if isinstance(page, PreviewPage))
+    assert preview.profile().isOffTheRecord()
+    assert preview.profile() is not first.profile()
+    assert preview.profile() is not second.profile()
+    assert not preview_resource_allowed(QUrl("https://example.invalid"))
+    assert not preview_resource_allowed(QUrl("file:///private.pdf"))
+    assert not preview_resource_allowed(QUrl("review-docx://local/private.pdf"))
+    assert not preview.acceptNavigationRequest(
+        QUrl("https://example.invalid"),
+        QWebEnginePage.NavigationType.NavigationTypeLinkClicked,
+        True,
+    )
     assert isinstance(first, SourcePage)
     assert first.profile().isOffTheRecord() and second.profile().isOffTheRecord()
     assert first.profile() is not second.profile()
@@ -94,8 +108,9 @@ def test_reader_repositions_and_selects_text(workspace, qtbot, tmp_path):
     reader.text.selectAll()
     assert "Synthetic two" in reader.text.textCursor().selectedText()
     panel.load(synthetic_docx(tmp_path / "synthetic.docx"), False)
-    qtbot.waitUntil(lambda: panel.job is None)
-    assert "sans pagination" in panel.message.text()
+    qtbot.waitUntil(lambda: panel.job is None and not panel.preview_pending, timeout=70_000)
+    assert "pagination indicative" in panel.message.text()
+    assert reader.tabs.currentWidget() is reader.preview
     assert not reader.page.isEnabled()
     assert reader.text.toPlainText() == "DAL synthétique"
 
@@ -112,6 +127,7 @@ def test_package_is_reproducible(tmp_path):
         "WINDOWS.md",
         "requirements.lock",
         "document_reviewer/__main__.py",
+        "document_reviewer/preview_assets/preview.js",
     } <= names
     assert all(name.startswith("document_reviewer/") or "/" not in name for name in names)
 
@@ -134,3 +150,28 @@ def test_document_load_error_is_visible(workspace, qtbot, tmp_path):
     qtbot.waitUntil(lambda: panel.job is None)
     assert panel.message.property("state") == "error"
     assert panel.open_button.isEnabled()
+
+
+def test_rich_docx_with_field_and_table(workspace, qtbot, tmp_path):
+    panel = workspace.document
+    reader = panel.reader
+    source = synthetic_docx(
+        tmp_path / "rich.docx",
+        '<w:p><w:fldSimple w:instr="PAGE"><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p>'
+        "<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Cellule fictive</w:t></w:r></w:p>"
+        "</w:tc></w:tr></w:tbl>",
+    )
+    before = source.read_bytes()
+    panel.load(source, False)
+    qtbot.waitUntil(lambda: panel.job is None and not panel.preview_pending, timeout=70_000)
+    assert panel.message.property("state") == "success"
+    results = []
+    reader.preview.view.page().runJavaScript(
+        "document.querySelector('iframe').getAttribute('sandbox') === '' && "
+        "document.querySelector('iframe').srcdoc.includes('<table') && "
+        "document.querySelector('iframe').srcdoc.includes('Cellule fictive')",
+        results.append,
+    )
+    qtbot.waitUntil(lambda: bool(results))
+    assert results == [True]
+    assert source.read_bytes() == before

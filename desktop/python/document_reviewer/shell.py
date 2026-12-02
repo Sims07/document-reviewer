@@ -3,9 +3,10 @@ from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import QLabel, QMainWindow
 
 from .design_system import splitter, status
-from .review_workspace.adapters import WordComConverter, read_docx_text
+from .review_workspace.adapters import WordComConverter, read_docx_preview
 from .review_workspace.browser import create_browser
 from .review_workspace.document_ui import DocumentPanel
+from .review_workspace.docx_ui import DocxPreview
 from .review_workspace.pdf_ui import QtDocumentReader
 from .review_workspace.source_ui import SourcePanel
 
@@ -15,8 +16,10 @@ class Workspace(QMainWindow):
         super().__init__()
         self.setWindowTitle("Document Reviewer")
         self.resize(1440, 900)
-        reader = QtDocumentReader()
-        self.document = DocumentPanel(WordComConverter(), read_docx_text, reader, reader)
+        preview = DocxPreview(profiles)
+        reader = QtDocumentReader(preview)
+        self.document = DocumentPanel(WordComConverter(), read_docx_preview, reader, reader)
+        preview.finished.connect(self.document.preview_finished)
         horizontal = splitter(Qt.Orientation.Horizontal)
         vertical = splitter(Qt.Orientation.Vertical)
         horizontal.addWidget(self.document)

@@ -17,6 +17,7 @@ def build(output: Path) -> Path:
         ROOT / file for file in ("Install.cmd", "Start.cmd", "requirements.lock", "WINDOWS.md")
     ]
     files.extend((ROOT / "document_reviewer").rglob("*.py"))
+    files.append(ROOT / "document_reviewer" / "preview_assets" / "preview.js")
     output.mkdir(parents=True, exist_ok=True)
     artifact = output / f"{name}.zip"
     with ZipFile(artifact, "w", compression=ZIP_DEFLATED) as archive:

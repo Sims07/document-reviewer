@@ -1,13 +1,10 @@
 import { useRef, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
-import { renderAsync } from "docx-preview";
+import { renderDocxPreview } from "./docxPreview";
 import { Button } from "../../shared/ui/design-system/Button";
 import type { SourceId } from "../domain/navigation";
 import type { WorkspacePort } from "../ports/workspace";
 import "./workspace.css";
-
-const documentPolicy =
-  "default-src 'none'; style-src 'unsafe-inline'; img-src data: blob:; font-src data: blob:; base-uri 'none'; form-action 'none'";
 
 function SourcePanel({
   title,
@@ -106,32 +103,9 @@ function DocumentPanel({ port }: { port: WorkspacePort }) {
     setMessage("Lecture locale du document…");
     try {
       const doc = await port.readDocument(file);
-      const body = document.createElement("div");
-      const styles = document.createElement("div");
-      await renderAsync(doc.bytes, body, styles, {
-        renderAltChunks: false,
-        renderChanges: true,
-        useBase64URL: true,
-      });
-      // The preview is never inserted into the privileged application DOM.
-      for (const element of body.querySelectorAll(
-        "a, script, iframe, object, embed, form, input, button, link, meta, base",
-      )) {
-        if (element.tagName.toLowerCase() === "a") {
-          element.removeAttribute("href");
-        } else {
-          element.remove();
-        }
-      }
+      const html = await renderDocxPreview(doc.bytes);
       if (operation.current !== id) return;
-      setPreview(
-        '<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' +
-          documentPolicy +
-          '"></head><body>' +
-          styles.innerHTML +
-          body.innerHTML +
-          "</body></html>",
-      );
+      setPreview(html);
       setName(doc.name);
       setMessage(
         "Aperçu local — vérifier la fidélité dans Word si nécessaire.",

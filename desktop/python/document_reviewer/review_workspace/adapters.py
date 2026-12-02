@@ -25,9 +25,13 @@ _INVALID_DOCX = (
 
 def read_docx_text(source: Path) -> str:
     """Read body paragraphs without resolving any external resource."""
+    return _docx_text(read_limited(source))
+
+
+def _docx_text(content: bytes) -> str:
     try:
         with (
-            ZipFile(BytesIO(read_limited(source))) as archive,
+            ZipFile(BytesIO(content)) as archive,
             archive.open("word/document.xml") as body,
         ):
             data = body.read(_MAX_XML + 1)
@@ -40,6 +44,30 @@ def read_docx_text(source: Path) -> str:
         "".join(part.text or "" for part in paragraph.iter(f"{_WORD_NS}t"))
         for paragraph in root.iter(f"{_WORD_NS}p")
     )
+
+
+def read_docx_preview(source: Path) -> tuple[bytes, str]:
+    """Bound the archive before passing it to the passive HTML renderer."""
+    content = read_limited(source)
+    if len(content) > 20 * 1024 * 1024:
+        raise DocumentError("DOCX supérieur à 20 Mio : utiliser un PDF local.")
+    try:
+        with ZipFile(BytesIO(content)) as archive:
+            members = archive.infolist()
+            if (
+                len(members) > 10_000
+                or len({member.filename for member in members}) != len(members)
+                or sum(member.file_size for member in members) > 128 * 1024 * 1024
+            ):
+                raise DocumentError("Le contenu du document dépasse la limite de lecture.")
+            for member in members:
+                if member.filename.lower().endswith((".xml", ".rels")):
+                    if member.file_size > _MAX_XML:
+                        raise DocumentError("Composant DOCX trop volumineux.")
+                    fromstring(archive.read(member), forbid_dtd=True)
+    except _INVALID_DOCX as error:
+        raise DocumentError("DOCX illisible.") from error
+    return content, _docx_text(content)
 
 
 def validate_word_input(content: bytes) -> None:

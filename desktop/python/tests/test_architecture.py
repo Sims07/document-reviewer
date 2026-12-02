@@ -15,7 +15,8 @@ LAYERS = {
     "browser": {"navigation"},
     "source_ui": {"navigation", "design_system"},
     "document_ui": {"application", "domain", "ports", "local_file", "design_system"},
-    "pdf_ui": {"domain", "ports"},
+    "pdf_ui": {"domain", "ports", "docx_ui"},
+    "docx_ui": {"ports"},
 }
 ROOT_LAYERS = {"__main__", "shell", "design_system", "__init__"}
 

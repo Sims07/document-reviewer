@@ -3,13 +3,15 @@ from PySide6.QtPdf import QPdfDocument
 from PySide6.QtPdfWidgets import QPdfView
 from PySide6.QtWidgets import QPlainTextEdit, QSpinBox, QTabWidget, QVBoxLayout, QWidget
 
+from .docx_ui import DocxPreview
 from .domain import Pagination
 from .ports import DocumentError
 
 
 class QtDocumentReader(QWidget):
-    def __init__(self) -> None:
+    def __init__(self, preview: DocxPreview) -> None:
         super().__init__()
+        self.preview = preview
         self.pdf = QPdfDocument(self)
         self.buffer = QBuffer(self)
         self.view = QPdfView()
@@ -20,6 +22,7 @@ class QtDocumentReader(QWidget):
         self.text.setReadOnly(True)
         self.text.setAccessibleName("Texte sélectionnable du document")
         self.tabs = QTabWidget()
+        self.tabs.addTab(self.preview, "Word")
         self.tabs.addTab(self.view, "PDF")
         self.tabs.addTab(self.text, "Texte")
         self.page = QSpinBox()
@@ -42,6 +45,7 @@ class QtDocumentReader(QWidget):
 
     def clear(self) -> None:
         self.page.setEnabled(False)
+        self.preview.clear()
         self.pdf.close()
         self.buffer.close()
         self.text.clear()
@@ -66,6 +70,12 @@ class QtDocumentReader(QWidget):
             if self.view.pageNavigator().currentPage() != index:
                 self.view.pageNavigator().jump(index, QPointF())
             self.text.setPlainText(self.pdf.getAllText(index).text())
+
+    def show_docx(self, content: bytes, text: str) -> None:
+        self.clear()
+        self.text.setPlainText(text)
+        self.tabs.setCurrentWidget(self.preview)
+        self.preview.show_document(content)
 
     def show_text(self, text: str) -> None:
         self.clear()
