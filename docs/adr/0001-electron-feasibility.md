@@ -18,3 +18,7 @@ Prototype Windows x64, React/TypeScript/Vite, Electron épinglé, deux vues ind�
 ## Vérification et réexamen
 
 Voir [recette Windows](../ELECTRON_PROTOTYPE_WINDOWS.md). Le prototype n'est pas une adoption définitive. Vérifier SSO, fidélité DOCX, proxy, politique d'exécution et sécurité. Les métriques de couverture ne concernent initialement que les règles pures de navigation ; une couverture globale doit être établie avant adoption du socle. Aucun contournement des protections ; retour possible vers un espace web avec fenêtres externes approuvées.
+
+## Points de vigilance avant adoption du socle
+
+L'audit intermédiaire a signalé deux alertes modérées sur les dépendances transitives de développement glob/minimatch, non incluses dans le paquet portable ; le seuil bloquant reste élevé, sans masquer les alertes. À traiter avant l'adoption définitive du socle. Le prototype portable est non signé ; l'autorisation professionnelle reste obligatoire. La couverture globale et les protections de branche GitHub sont à établir avant généralisation.
