@@ -17,14 +17,6 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version-file: .node-version
-      - name: Generate candidate lock if absent
-        run: |
-          if [ ! -f package-lock.json ]; then
-            npm install --package-lock-only --ignore-scripts --no-audit
-            npm audit fix --package-lock-only --ignore-scripts || true
-            node -e 'const s=require("fs").readFileSync("package-lock.json").toString("base64"); for(let i=0;i<s.length;i+=4000) console.log("LOCK_CHUNK:"+s.slice(i,i+4000)); console.log("LOCK_END:"+s.length)'
-            exit 1
-          fi
       - name: Install locked dependencies
         id: install
         run: npm ci
@@ -32,14 +24,8 @@ jobs:
         if: steps.install.outcome == 'success' && !cancelled()
       - run: npm run lint
         if: steps.install.outcome == 'success' && !cancelled()
-      - name: Format check
+      - run: npm run format:check
         if: steps.install.outcome == 'success' && !cancelled()
-        run: |
-          if ! npm run format:check; then
-            npm run format
-            node -e 'const fs=require("node:fs"); const cp=require("node:child_process"); for(const p of cp.execFileSync("git",["diff","--name-only"],{encoding:"utf8"}).trim().split(/\r?\n/).filter(Boolean)){const s=fs.readFileSync(p).toString("base64"); console.log("FMT_FILE:"+p+":"+s.length); for(let i=0;i<s.length;i+=4000) console.log("FMT_CHUNK:"+s.slice(i,i+4000)); console.log("FMT_END")}'
-            exit 1
-          fi
       - run: npm run check:test-discovery
         if: steps.install.outcome == 'success' && !cancelled()
       - run: npm run test:coverage
