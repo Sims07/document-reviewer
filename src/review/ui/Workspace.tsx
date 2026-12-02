@@ -155,7 +155,9 @@ function DocumentPanel({ port }: { port: WorkspacePort }) {
           "</body></html>",
       );
       setName(doc.name);
-      setMessage("Aperçu local — vérifier la fidélité dans Word si nécessaire.");
+      setMessage(
+        "Aperçu local — vérifier la fidélité dans Word si nécessaire.",
+      );
     } catch {
       if (operation.current !== id) return;
       setError(true);
@@ -203,7 +205,8 @@ function DocumentPanel({ port }: { port: WorkspacePort }) {
           {message}
         </p>
         <p className="ds-status">
-          Pour ouvrir le fichier original dans Word, utiliser l’Explorateur Windows.
+          Pour ouvrir le fichier original dans Word, utiliser l’Explorateur
+          Windows.
         </p>
       </div>
       {preview ? (
