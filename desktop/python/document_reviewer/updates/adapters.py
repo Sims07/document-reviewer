@@ -5,11 +5,12 @@ import json
 import re
 import shutil
 import stat
+from http.client import HTTPMessage
 from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 from threading import Event
 from time import monotonic
-from typing import BinaryIO
+from typing import IO
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from zipfile import ZipFile
@@ -40,10 +41,10 @@ class ReleaseRedirect(HTTPRedirectHandler):
     def redirect_request(
         self,
         req: Request,
-        fp: BinaryIO,
+        fp: IO[bytes],
         code: int,
         msg: str,
-        headers: object,
+        headers: HTTPMessage,
         newurl: str,
     ) -> Request | None:
         if not allowed_url(newurl):
@@ -120,6 +121,10 @@ def extract_verified(archive_path: Path, target: Path, release: Release, cancel:
                 or path.parts[0] != root
                 or any(not re.fullmatch(r"[a-zA-Z0-9_.-]+", part) for part in path.parts)
                 or any(part in (".", "..") or part.endswith(".") for part in path.parts)
+                or any(
+                    re.fullmatch(r"CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]", part.split(".")[0].upper())
+                    for part in path.parts
+                )
                 or entry.filename != path.as_posix()
                 or stat.S_ISLNK(entry.external_attr >> 16)
                 or entry.is_dir()
@@ -137,7 +142,8 @@ def extract_verified(archive_path: Path, target: Path, release: Release, cancel:
                 }:
                     raise ValueError("Fichier racine inattendu")
             elif relative[0] != "document_reviewer" or not (
-                path.suffix == ".py" or relative == ("document_reviewer", "preview_assets", "preview.js")
+                path.suffix == ".py"
+                or relative == ("document_reviewer", "preview_assets", "preview.js")
             ):
                 raise ValueError("Fichier inattendu")
             seen.add(path.as_posix().casefold())
@@ -153,7 +159,15 @@ def extract_verified(archive_path: Path, target: Path, release: Release, cancel:
                 shutil.copyfileobj(source, output)
     if read_build(target) != release.build:
         raise ValueError("Build inattendu")
-    for required in ("requirements.lock", "document_reviewer/__main__.py", "launcher.py"):
+    for required in (
+        "requirements.lock",
+        "document_reviewer/__main__.py",
+        "document_reviewer/__init__.py",
+        "document_reviewer/preview_assets/preview.js",
+        "launcher.py",
+        "Start.cmd",
+        "Install.cmd",
+    ):
         if not (target / required).is_file():
             raise ValueError("Archive incomplète")
 

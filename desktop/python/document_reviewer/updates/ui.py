@@ -99,7 +99,9 @@ class UpdatePanel(QWidget):
         worker.deleteLater()
         self.button.setEnabled(True)
         if worker.cancel.is_set() or worker.failed:
-            message = "Mise à jour annulée" if worker.cancel.is_set() else "Mise à jour indisponible"
+            message = (
+                "Mise à jour annulée" if worker.cancel.is_set() else "Mise à jour indisponible"
+            )
             status(self.label, message, "error")
         elif self.downloading:
             self.ready = True

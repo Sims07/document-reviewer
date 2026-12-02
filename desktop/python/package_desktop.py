@@ -15,7 +15,8 @@ def build(output: Path, build_number: int = 0) -> Path:
     ]
     name = f"document-reviewer-python-{version}"
     files = [
-        ROOT / file for file in ("Install.cmd", "Start.cmd", "requirements.lock", "WINDOWS.md", "launcher.py")
+        ROOT / file
+        for file in ("Install.cmd", "Start.cmd", "requirements.lock", "WINDOWS.md", "launcher.py")
     ]
     files.extend((ROOT / "document_reviewer").rglob("*.py"))
     files.append(ROOT / "document_reviewer" / "preview_assets" / "preview.js")

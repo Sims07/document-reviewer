@@ -41,11 +41,11 @@ def activate(root: Path, active: Path, environment: Path, build: int) -> None:
     candidate = package_path(root, build)
     if read_build(candidate) != build:
         raise ValueError("Build non conforme")
-    if (candidate / "requirements.lock").read_bytes() != (active / "requirements.lock").read_bytes():
+    if (candidate / "requirements.lock").read_bytes() != (
+        active / "requirements.lock"
+    ).read_bytes():
         environment = candidate / ".venv"
-        subprocess.run(
-            [sys.executable, "-m", "venv", str(environment)], check=True, timeout=120
-        )
+        subprocess.run([sys.executable, "-m", "venv", str(environment)], check=True, timeout=120)
         subprocess.run(
             [
                 str(python_path(environment)),
@@ -61,9 +61,7 @@ def activate(root: Path, active: Path, environment: Path, build: int) -> None:
             check=True,
             timeout=600,
         )
-        subprocess.run(
-            [str(python_path(environment)), "-m", "pip", "check"], check=True, timeout=60
-        )
+        subprocess.run([str(python_path(environment)), "-m", "pip", "check"], check=True, timeout=60)
     subprocess.run(
         [str(python_path(environment)), "-m", "document_reviewer", "--smoke"],
         cwd=candidate,
@@ -105,8 +103,6 @@ def lock_installation(handle: TextIO) -> None:
     # The Windows OS releases this lock if the launcher exits unexpectedly.
     import msvcrt
 
-    handle.write("1")
-    handle.flush()
     handle.seek(0)
     msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
 

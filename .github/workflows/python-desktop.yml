@@ -37,7 +37,7 @@ jobs:
       - run: python -m pip check
       - run: python -m ruff check .
       - run: python -m ruff format --check .
-      - run: python -m mypy document_reviewer package_desktop.py
+      - run: python -m mypy document_reviewer package_desktop.py launcher.py
       - run: python -m pytest --cov --cov-report=term-missing --cov-report=xml:coverage.xml
       - run: python -m pip_audit --require-hashes --disable-pip -r requirements-dev.lock
       - run: python -m document_reviewer --diagnostic
@@ -53,6 +53,22 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & (Join-Path $package.FullName 'Start.cmd') --smoke
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Validate activation of a second build
+        run: |
+          $next = [int]$env:GITHUB_RUN_NUMBER + 1
+          python package_desktop.py "$env:RUNNER_TEMP/desktop-next" --build-number $next
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $archive = Get-Item "$env:RUNNER_TEMP/desktop-next/*.zip"
+          Expand-Archive -Path $archive.FullName -DestinationPath "$env:RUNNER_TEMP/desktop-candidate"
+          $env:DR_TEST_ROOT = (Get-Item "$env:RUNNER_TEMP/desktop-package/document-reviewer-python-*").FullName
+          $candidate = Get-Item "$env:RUNNER_TEMP/desktop-candidate/document-reviewer-python-*"
+          New-Item -ItemType Directory -Path "$env:DR_TEST_ROOT/.versions" | Out-Null
+          Move-Item $candidate.FullName "$env:DR_TEST_ROOT/.versions/$next"
+          $env:DR_TEST_BUILD = "$next"
+          python -c "import os; from pathlib import Path; from launcher import activate,load_active; root=Path(os.environ['DR_TEST_ROOT']); build=int(os.environ['DR_TEST_BUILD']); activate(root,root,root/'.venv',build); assert load_active(root)==(root/'.versions'/str(build),root/'.venv')"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & (Join-Path $env:DR_TEST_ROOT 'Start.cmd') --smoke
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: document-reviewer-python
@@ -66,7 +82,7 @@ jobs:
   publish-release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: desktop-windows
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
