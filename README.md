@@ -32,3 +32,7 @@ Contrôles : typecheck, lint, format:check, discovery, tests/coverage, build, St
 - [Guide d'amorçage historique](BOOTSTRAP.md)
 
 Le dépôt public contient uniquement du code et des exemples synthétiques. Ne jamais déposer de documents ou de liens professionnels dans GitHub.
+
+## Expérimentation desktop
+
+[Prototype WPF/WebView2 0.4.0](docs/WPF_PROTOTYPE.md) : recette séparée de faisabilité, sans remplacement de la PWA. Voir [ADR-0004](docs/adr/0004-wpf-webview2-feasibility.md).

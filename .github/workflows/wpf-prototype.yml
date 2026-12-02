@@ -1,0 +1,36 @@
+name: WPF feasibility
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  wpf:
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Parse PowerShell scripts
+        run: |
+          Get-ChildItem desktop/wpf/*.ps1 | ForEach-Object {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) { throw "Script parse failure: $($_.Name)" }
+          }
+      - name: Test navigation policy
+        run: ./desktop/wpf/Test-Navigation.ps1
+      - name: Package verified WebView2 SDK
+        run: ./desktop/wpf/Build-Package.ps1 -Output "$env:RUNNER_TEMP\document-reviewer-wpf"
+      - name: Validate SDK loading and runtime
+        run: |
+          & "$env:RUNNER_TEMP\document-reviewer-wpf\Start-DocumentReviewer.ps1" -CheckPrerequisites
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: document-reviewer-wpf-0.4.0
+          path: ${{ runner.temp }}/document-reviewer-wpf/
+          retention-days: 7
