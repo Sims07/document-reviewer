@@ -4,7 +4,11 @@ from zipfile import ZipFile
 
 import pytest
 
-from document_reviewer.review_workspace.adapters import read_docx_text, validate_word_input
+from document_reviewer.review_workspace.adapters import (
+    read_docx_preview,
+    read_docx_text,
+    validate_word_input,
+)
 from document_reviewer.review_workspace.api import DocumentLocation, DocumentRevisionId, Pagination
 from document_reviewer.review_workspace.application import export_word_pdf
 from document_reviewer.review_workspace.ports import DocumentError
@@ -30,6 +34,7 @@ def test_word_input_rejects_external_resources(tmp_path: Path) -> None:
     with pytest.raises(DocumentError, match="liens externes"):
         validate_word_input(source.read_bytes())
     assert read_docx_text(source) == "DAL synthétique"
+    assert read_docx_preview(source)[0] == source.read_bytes()
 
 
 def test_invalid_docx(tmp_path: Path) -> None:
@@ -76,6 +81,7 @@ def test_word_input_rejects_fields(tmp_path: Path) -> None:
     source = synthetic_docx(tmp_path / "synthetic.docx", "<w:fldSimple/>")
     with pytest.raises(DocumentError, match="champs"):
         validate_word_input(source.read_bytes())
+    assert read_docx_preview(source)[0] == source.read_bytes()
 
 
 @pytest.mark.parametrize("fail", [False, True])

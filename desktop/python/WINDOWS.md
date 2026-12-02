@@ -1,6 +1,6 @@
 # Document Reviewer sur Windows
 
-Sur le poste professionnel autorisé, décompresser l’archive dans un dossier local hors dépôt Git et hors synchronisation. Python 3.11 x64 et le lanceur `py` doivent être disponibles. La CI utilise Python 3.11.9. Ouvrir un terminal dans le dossier décompressé et exécuter :
+Sur le poste professionnel autorisé, décompresser l’archive dans un dossier local hors dépôt Git et hors synchronisation. Python 3.11 x64 doit être disponible. Préférer un dossier local court (par exemple `%LOCALAPPDATA%\DR`) pour éviter les limites de chemins Windows. La CI utilise Python 3.11.9. Ouvrir un terminal dans le dossier décompressé et exécuter :
 
 ```bat
 Install.cmd
@@ -10,13 +10,15 @@ Start.cmd
 
 L’installation crée `.venv` et télécharge les roues épinglées depuis l’index Python configuré. Elle ne demande pas de droits administrateur. Si le téléchargement ou le lancement est bloqué, utiliser le canal approuvé par l’organisation. Le diagnostic indique uniquement Python, Qt et la plateforme. `Start.cmd --smoke` ouvre puis ferme la fenêtre pour vérifier le chargement effectif de Qt WebEngine.
 
+Le DOCX s’ouvre par défaut dans un aperçu Word riche, entièrement local (20 Mio maximum). Node.js est utilisé uniquement pour construire le ZIP en CI, pas sur le poste. L’export PDF via Word Desktop reste facultatif et conserve ses restrictions de sécurité. L’installateur accepte le lanceur py, la commande python ou la variable DOCUMENT_REVIEWER_PYTHON.
+
 ## Recette sur le poste professionnel
 
 1. Ouvrir les trois panneaux. Déplacer les séparateurs à la souris et au clavier. Vérifier les libellés, le focus et la lisibilité à l’échelle Windows utilisée.
 2. Saisir dans chaque panneau l’adresse autorisée du référentiel puis, si nécessaire, les origines HTTPS approuvées du SSO et des ressources. Vérifier connexion et déconnexion séparément. Tester précédent, suivant, actualisation et zoom. Vérifier qu’une origine tierce non renseignée, une erreur TLS, un téléchargement ou une demande de permission est refusé. Si le SSO exige une fenêtre secondaire ou un certificat client, noter la contrainte et utiliser le navigateur professionnel approuvé.
 3. Ouvrir un PDF synthétique multipage. Aller à la page 2 puis revenir à la page 1. Sélectionner le texte dans l’onglet « Texte ». Les PDF scannés sans couche texte ne proposent pas de texte sélectionnable.
-4. Si COM et Word Desktop sont autorisés, ouvrir un DOCX synthétique sans champ ni objet actif avec « Convertir avec Word Desktop ». Comparer l’export avec Word sur le même poste, notamment sauts de page, tableaux, images et polices. Vérifier la concordance du nombre de pages, l’intégrité de l’original et l’absence de fichiers temporaires après fermeture normale. Laisser Word terminer l’opération en cours avant de fermer l’application. Une boîte de dialogue imposée par Word peut nécessiter une intervention locale.
-5. Ouvrir un DOCX avec lien externe et vérifier le refus de l’export. Désactiver l’option Word puis rouvrir le fichier en aperçu texte. L’aperçu affiche le texte du corps, sans mise en forme ni pagination. Pour un document complexe, un PDF produit manuellement avec le Word approuvé peut être lu avec sa propre pagination.
+4. Ouvrir un DOCX synthétique avec titres, tableaux, images et table des matières. Vérifier la mise en forme, la sélection de texte, le défilement et le zoom. Les pages HTML sont indicatives. Si COM et Word Desktop sont autorisés, ouvrir un DOCX synthétique sans champ ni objet actif avec « Exporter en PDF avec Word Desktop (optionnel) ». Comparer l’export avec Word sur le même poste, notamment sauts de page, tableaux, images et polices. Vérifier la concordance du nombre de pages, l’intégrité de l’original et l’absence de fichiers temporaires après fermeture normale. Laisser Word terminer l’opération en cours avant de fermer l’application. Une boîte de dialogue imposée par Word peut nécessiter une intervention locale.
+5. Ouvrir un DOCX avec lien externe et vérifier le refus de l’export. Désactiver l’option d’export PDF puis rouvrir le fichier en aperçu riche. Vérifier que le lien reste inactif et qu’aucune ressource externe n’est chargée. L’onglet Texte reste disponible. Pour un document complexe, un PDF produit manuellement avec le Word approuvé peut être lu avec sa propre pagination.
 6. Fermer puis relancer l’application et vérifier que les sources recommencent sans session WebEngine persistante. En cas d’arrêt brutal, faire traiter les éventuels résidus `document-reviewer-*` du dossier temporaire local selon les règles de purge du poste.
 
 Consigner seulement les catégories de résultat partageables. Exclure les URL, captures, documents, chemins et identifiants réels de GitHub. Les essais synthétiques en CI ne valident ni les connexions réelles ni la fidélité de la pagination Word sur ce poste.

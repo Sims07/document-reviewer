@@ -21,20 +21,20 @@ from .ports import DocumentError, DocumentReader, WordConverter
 
 class DocumentJob(QThread):
     pdf_ready = Signal(bytes, str)
-    text_ready = Signal(str)
+    docx_ready = Signal(bytes, str)
     failed = Signal(str)
 
     def __init__(
         self,
         path: Path,
         converter: WordConverter | None,
-        text_reader: Callable[[Path], str],
+        docx_reader: Callable[[Path], tuple[bytes, str]],
         parent: QWidget,
     ) -> None:
         super().__init__(parent)
         self.path = path
         self.converter = converter
-        self.text_reader = text_reader
+        self.docx_reader = docx_reader
 
     def run(self) -> None:
         try:
@@ -45,7 +45,7 @@ class DocumentJob(QThread):
                     export_word_pdf(self.path, self.converter), Pagination.WORD_EXPORT.value
                 )
             else:
-                self.text_ready.emit(self.text_reader(self.path))
+                self.docx_ready.emit(*self.docx_reader(self.path))
         except DocumentError as error:
             self.failed.emit(str(error))
 
@@ -54,19 +54,20 @@ class DocumentPanel(QWidget):
     def __init__(
         self,
         converter: WordConverter,
-        text_reader: Callable[[Path], str],
+        docx_reader: Callable[[Path], tuple[bytes, str]],
         reader: DocumentReader,
         reader_widget: QWidget,
     ) -> None:
         super().__init__()
         self.converter = converter
-        self.text_reader = text_reader
+        self.docx_reader = docx_reader
         self.reader = reader
         self.job: DocumentJob | None = None
+        self.preview_pending = False
         self.message = QLabel("Ouvrez un fichier PDF ou DOCX.")
         self.message.setWordWrap(True)
         self.open_button = QPushButton("Ouvrir un document…")
-        self.word_export = QCheckBox("Convertir avec Word Desktop")
+        self.word_export = QCheckBox("Exporter en PDF avec Word Desktop (optionnel)")
         layout = QVBoxLayout(self)
         layout.addWidget(heading("Document"))
         controls = QHBoxLayout()
@@ -86,15 +87,19 @@ class DocumentPanel(QWidget):
             self.load(Path(name), self.word_export.isChecked())
 
     def load(self, path: Path, convert: bool) -> None:
-        if self.job is not None or path.suffix.lower() not in {".docx", ".pdf"}:
+        if (
+            self.job is not None
+            or self.preview_pending
+            or path.suffix.lower() not in {".docx", ".pdf"}
+        ):
             return
         self.open_button.setEnabled(False)
         self.word_export.setEnabled(False)
         status(self.message, "Ouverture du document…")
-        job = DocumentJob(path, self.converter if convert else None, self.text_reader, self)
+        job = DocumentJob(path, self.converter if convert else None, self.docx_reader, self)
         self.job = job
         job.pdf_ready.connect(self.show_pdf)
-        job.text_ready.connect(self.show_text)
+        job.docx_ready.connect(self.show_docx)
         job.failed.connect(self.show_error)
         job.finished.connect(self.finish)
         job.finished.connect(job.deleteLater)
@@ -102,8 +107,12 @@ class DocumentPanel(QWidget):
 
     def finish(self) -> None:
         self.job = None
-        self.open_button.setEnabled(True)
-        self.word_export.setEnabled(True)
+        self.enable_controls()
+
+    def enable_controls(self) -> None:
+        enabled = self.job is None and not self.preview_pending
+        self.open_button.setEnabled(enabled)
+        self.word_export.setEnabled(enabled)
 
     def show_error(self, message: str) -> None:
         self.reader.clear()
@@ -122,6 +131,20 @@ class DocumentPanel(QWidget):
         )
         status(self.message, message, "success")
 
-    def show_text(self, text: str) -> None:
-        self.reader.show_text(text)
-        status(self.message, "Aperçu texte sans pagination Word.", "success")
+    def show_docx(self, content: bytes, text: str) -> None:
+        self.preview_pending = True
+        status(self.message, "Rendu Word local…")
+        try:
+            self.reader.show_docx(content, text)
+        except DocumentError as error:
+            self.preview_pending = False
+            self.show_error(str(error))
+            self.enable_controls()
+
+    def preview_finished(self, success: bool) -> None:
+        self.preview_pending = False
+        if success:
+            status(self.message, "Aperçu Word local — pagination indicative.", "success")
+        else:
+            status(self.message, "Aperçu Word indisponible. Réessayer ou utiliser le PDF.", "error")
+        self.enable_controls()
