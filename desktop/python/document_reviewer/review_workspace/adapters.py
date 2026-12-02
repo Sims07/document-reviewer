@@ -1,5 +1,6 @@
 import sqlite3
 import sys
+from contextlib import closing
 from io import BytesIO
 from pathlib import Path
 from uuid import UUID
@@ -32,7 +33,7 @@ class SQLiteReferenceCatalog:
     def __init__(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         self.path = path
-        with sqlite3.connect(path) as db:
+        with closing(sqlite3.connect(path)) as db, db:
             db.execute("CREATE TABLE IF NOT EXISTS workspace_schema (version INTEGER NOT NULL)")
             row = db.execute("SELECT version FROM workspace_schema LIMIT 1").fetchone()
             if row is None:
@@ -60,7 +61,7 @@ class SQLiteReferenceCatalog:
         safe_label = f"{parsed.hostname}{parsed.path}"[:200]
         from datetime import UTC, datetime
 
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             db.execute(
                 """INSERT INTO review_references VALUES(?,?,?,?,?)
                 ON CONFLICT(item_id,kind) DO UPDATE SET url=excluded.url,label=excluded.label,
@@ -75,13 +76,13 @@ class SQLiteReferenceCatalog:
             )
 
     def remove_reference(self, kind: str, item_id: UUID) -> None:
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             db.execute(
                 "DELETE FROM review_references WHERE item_id=? AND kind=?", (str(item_id), kind)
             )
 
     def references(self, item_id: UUID) -> tuple[str | None, str | None]:
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             rows = dict(
                 db.execute(
                     "SELECT kind,url FROM review_references WHERE item_id=?", (str(item_id),)

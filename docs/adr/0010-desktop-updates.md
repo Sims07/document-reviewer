@@ -1,0 +1,24 @@
+# ADR-0010 — Mise à jour intégrée du desktop
+
+- Statut : proposé.
+
+Le ZIP portable et Python 3.11 restent la distribution. Les releases publiques validées
+sur main fournissent un numéro de build monotone et le digest SHA-256 de leur unique ZIP.
+Le module technique updates est distinct des contextes métier. Le shell affiche l'état
+de recherche, téléchargement, annulation et réessai via le Design System.
+
+Le lanceur initial reste stable et possède le contrat build.json, .pending-update et
+.active-build. Il empêche les instances concurrentes de la même installation, conserve
+les versions précédentes et n'active un candidat qu'après installation éventuelle de
+dépendances verrouillées et smoke test avec une base temporaire. Les adaptateurs SQLite
+ferment leurs connexions après chaque transaction pour permettre son nettoyage sous
+Windows. Pas d'élévation de
+privilèges, pas de réécriture du code en cours d'exécution. Le profil de données métier
+reste indépendant. La restauration après migrations réelles relève de la procédure
+de sauvegarde ; aucune rétrogradation automatique de la base.
+
+Les requêtes HTTPS concernent exclusivement le dépôt public et les hôtes GitHub de
+distribution. Aucun jeton ni donnée métier. Le digest est une vérification d'intégrité
+fournie par GitHub et ne protège pas contre une compromission du compte de publication.
+Le contrôle des chemins, tailles et types d'entrées ZIP précède l'extraction. Le
+mécanisme ne doit pas être utilisé si le poste ou l'organisation interdit le canal.

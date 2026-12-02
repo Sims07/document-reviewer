@@ -3,6 +3,7 @@
 import hashlib
 import sqlite3
 from collections.abc import Sequence
+from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 from uuid import UUID
@@ -30,7 +31,7 @@ class SQLiteCampaignStore:
         return connection
 
     def _migrate(self) -> None:
-        with self._connect() as db:
+        with closing(self._connect()) as db, db:
             db.execute("CREATE TABLE IF NOT EXISTS campaign_schema (version INTEGER NOT NULL)")
             row = db.execute("SELECT version FROM campaign_schema LIMIT 1").fetchone()
             if row is None:
@@ -92,7 +93,7 @@ class SQLiteCampaignStore:
                 )
 
     def save_product(self, product: Product) -> None:
-        with self._connect() as db:
+        with closing(self._connect()) as db, db:
             db.execute(
                 """INSERT INTO products(id,name,archived) VALUES(?,?,?)
                 ON CONFLICT(id) DO UPDATE SET name=excluded.name, archived=excluded.archived""",
@@ -100,7 +101,7 @@ class SQLiteCampaignStore:
             )
 
     def save_version(self, version: ProductVersion) -> None:
-        with self._connect() as db:
+        with closing(self._connect()) as db, db:
             db.execute(
                 """INSERT INTO product_versions(id,product_id,name,archived) VALUES(?,?,?,?)
                 ON CONFLICT(id) DO UPDATE SET name=excluded.name, archived=excluded.archived""",
@@ -113,7 +114,7 @@ class SQLiteCampaignStore:
             )
 
     def save_campaign(self, campaign: ReviewCampaign) -> None:
-        with self._connect() as db:
+        with closing(self._connect()) as db, db:
             db.execute(
                 """INSERT INTO campaigns(id,version_id,name,created_at,archived)
                 VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,
@@ -128,11 +129,11 @@ class SQLiteCampaignStore:
             )
 
     def save_item(self, item: ReviewItem) -> None:
-        with self._connect() as db:
+        with closing(self._connect()) as db, db:
             self._save_item(db, item)
 
     def save_items(self, items: Sequence[ReviewItem]) -> None:
-        with self._connect() as db:
+        with closing(self._connect()) as db, db:
             for item in items:
                 self._save_item(db, item)
 
@@ -175,7 +176,7 @@ class SQLiteCampaignStore:
         )
 
     def version_exists(self, version_id: ProductVersionId) -> bool:
-        with self._connect() as db:
+        with closing(self._connect()) as db, db:
             return (
                 db.execute(
                     "SELECT 1 FROM product_versions WHERE id=? AND archived=0",
@@ -186,14 +187,14 @@ class SQLiteCampaignStore:
 
     def products(self, include_archived: bool = False) -> tuple[Product, ...]:
         query = "SELECT * FROM products" + ("" if include_archived else " WHERE archived=0")
-        with self._connect() as db:
+        with closing(self._connect()) as db, db:
             return tuple(
                 Product(ProductId(UUID(row["id"])), row["name"], bool(row["archived"]))
                 for row in db.execute(query)
             )
 
     def versions(self, product_id: ProductId) -> tuple[ProductVersion, ...]:
-        with self._connect() as db:
+        with closing(self._connect()) as db, db:
             return tuple(
                 ProductVersion(
                     ProductVersionId(UUID(row["id"])),
@@ -208,7 +209,7 @@ class SQLiteCampaignStore:
 
     def campaigns(self, version_id: ProductVersionId | None = None) -> tuple[ReviewCampaign, ...]:
         query = "SELECT * FROM campaigns" + (" WHERE version_id=?" if version_id else "")
-        with self._connect() as db:
+        with closing(self._connect()) as db, db:
             rows = db.execute(query, (str(version_id),) if version_id else ())
             return tuple(
                 ReviewCampaign(
@@ -239,7 +240,7 @@ class SQLiteCampaignStore:
         )
 
     def items(self, campaign_id: CampaignId) -> tuple[ReviewItem, ...]:
-        with self._connect() as db:
+        with closing(self._connect()) as db, db:
             rows = db.execute(
                 "SELECT * FROM review_items WHERE campaign_id=? ORDER BY name COLLATE NOCASE",
                 (str(campaign_id),),
@@ -247,12 +248,12 @@ class SQLiteCampaignStore:
             return tuple(self._item(row) for row in rows)
 
     def item(self, item_id: UUID) -> ReviewItem | None:
-        with self._connect() as db:
+        with closing(self._connect()) as db, db:
             row = db.execute("SELECT * FROM review_items WHERE id=?", (str(item_id),)).fetchone()
             return None if row is None else self._item(row)
 
     def dal_id_for_path(self, source_path: str) -> DalId | None:
-        with self._connect() as db:
+        with closing(self._connect()) as db, db:
             row = db.execute(
                 "SELECT dal_id FROM review_items WHERE source_path=? COLLATE NOCASE "
                 "ORDER BY last_modified LIMIT 1",
@@ -263,7 +264,7 @@ class SQLiteCampaignStore:
     def save_last_selection(self, campaign_id: CampaignId, item_id: UUID | None) -> None:
         from datetime import UTC, datetime
 
-        with self._connect() as db:
+        with closing(self._connect()) as db, db:
             db.execute(
                 """INSERT INTO campaign_selection(singleton,campaign_id,item_id,updated_at)
                 VALUES(1,?,?,?) ON CONFLICT(singleton) DO UPDATE SET
@@ -277,7 +278,7 @@ class SQLiteCampaignStore:
             )
 
     def last_selection(self) -> tuple[CampaignId, UUID | None] | None:
-        with self._connect() as db:
+        with closing(self._connect()) as db, db:
             row = db.execute(
                 "SELECT campaign_id,item_id FROM campaign_selection WHERE singleton=1"
             ).fetchone()

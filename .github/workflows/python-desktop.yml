@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+concurrency:
+  group: python-desktop-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -34,14 +37,14 @@ jobs:
       - run: python -m pip check
       - run: python -m ruff check .
       - run: python -m ruff format --check .
-      - run: python -m mypy document_reviewer package_desktop.py
+      - run: python -m mypy document_reviewer package_desktop.py launcher.py
       - run: python -m pytest --cov --cov-report=term-missing --cov-report=xml:coverage.xml
       - run: python -m pip_audit --require-hashes --disable-pip -r requirements-dev.lock
       - run: python -m document_reviewer --diagnostic
       - run: python -m document_reviewer --smoke
       - name: Validate distribution from the archive
         run: |
-          python package_desktop.py dist
+          python package_desktop.py dist --build-number $env:GITHUB_RUN_NUMBER
           $archive = Get-Item dist/document-reviewer-python-*.zip
           Expand-Archive -Path $archive.FullName -DestinationPath "$env:RUNNER_TEMP/desktop-package"
           $package = Get-Item "$env:RUNNER_TEMP/desktop-package/document-reviewer-python-*"
@@ -105,6 +108,22 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $start --smoke
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Validate activation of a second build
+        run: |
+          $next = [int]$env:GITHUB_RUN_NUMBER + 1
+          python package_desktop.py "$env:RUNNER_TEMP/desktop-next" --build-number $next
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $archive = Get-Item "$env:RUNNER_TEMP/desktop-next/*.zip"
+          Expand-Archive -Path $archive.FullName -DestinationPath "$env:RUNNER_TEMP/desktop-candidate"
+          $env:DR_TEST_ROOT = (Get-Item "$env:RUNNER_TEMP/desktop-package/document-reviewer-python-*").FullName
+          $candidate = Get-Item "$env:RUNNER_TEMP/desktop-candidate/document-reviewer-python-*"
+          New-Item -ItemType Directory -Path "$env:DR_TEST_ROOT/.versions" | Out-Null
+          Move-Item $candidate.FullName "$env:DR_TEST_ROOT/.versions/$next"
+          $env:DR_TEST_BUILD = "$next"
+          python -c "import os; from pathlib import Path; from launcher import activate,load_active; root=Path(os.environ['DR_TEST_ROOT']); build=int(os.environ['DR_TEST_BUILD']); activate(root,root,root/'.venv',build); assert load_active(root)==(root/'.versions'/str(build),root/'.venv')"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & (Join-Path $env:DR_TEST_ROOT 'Start.cmd') --smoke
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: document-reviewer-python
@@ -115,3 +134,27 @@ jobs:
         with:
           name: python-coverage
           path: desktop/python/coverage.xml
+  publish-release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: desktop-windows
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: document-reviewer-python
+          path: dist
+      - name: Publish validated package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="desktop-build-${GITHUB_RUN_NUMBER}"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to replace its asset."
+            exit 1
+          fi
+          gh release create "$tag" dist/*.zip --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "Document Reviewer · build ${GITHUB_RUN_NUMBER}" \
+            --notes "Windows package validated by Python desktop CI." --latest

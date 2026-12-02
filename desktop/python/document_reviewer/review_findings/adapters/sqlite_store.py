@@ -3,6 +3,7 @@
 import json
 import os
 import sqlite3
+from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 from uuid import UUID
@@ -38,7 +39,7 @@ class SQLiteFindingStore:
         return connection
 
     def _migrate(self) -> None:
-        with self._connect() as connection:
+        with closing(self._connect()) as connection, connection:
             connection.execute(
                 "CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)"
             )
@@ -75,7 +76,7 @@ class SQLiteFindingStore:
 
     def save(self, finding: ReviewFinding) -> None:
         try:
-            with self._connect() as connection:
+            with closing(self._connect()) as connection, connection:
                 connection.execute(
                     """INSERT INTO review_findings VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(finding_id) DO UPDATE SET
@@ -108,7 +109,7 @@ class SQLiteFindingStore:
 
     def get(self, finding_id: UUID) -> ReviewFinding | None:
         try:
-            with self._connect() as connection:
+            with closing(self._connect()) as connection, connection:
                 row = connection.execute(
                     "SELECT * FROM review_findings WHERE finding_id = ?", (str(finding_id),)
                 ).fetchone()
@@ -120,7 +121,7 @@ class SQLiteFindingStore:
         self, campaign_id: CampaignId, dal_id: DalId, finding_id: UUID
     ) -> ReviewFinding | None:
         try:
-            with self._connect() as connection:
+            with closing(self._connect()) as connection, connection:
                 row = connection.execute(
                     """SELECT * FROM review_findings
                     WHERE campaign_id = ? AND dal_id = ? AND finding_id = ?""",
@@ -132,7 +133,7 @@ class SQLiteFindingStore:
 
     def list_for_dal(self, campaign_id: CampaignId, dal_id: DalId) -> list[ReviewFinding]:
         try:
-            with self._connect() as connection:
+            with closing(self._connect()) as connection, connection:
                 rows = connection.execute(
                     """SELECT * FROM review_findings
                     WHERE campaign_id = ? AND dal_id = ?
@@ -145,7 +146,7 @@ class SQLiteFindingStore:
 
     def delete(self, campaign_id: CampaignId, dal_id: DalId, finding_id: UUID) -> None:
         try:
-            with self._connect() as connection:
+            with closing(self._connect()) as connection, connection:
                 connection.execute(
                     """DELETE FROM review_findings
                     WHERE campaign_id = ? AND dal_id = ? AND finding_id = ?""",
@@ -155,7 +156,7 @@ class SQLiteFindingStore:
             raise PersistenceError("Could not delete the review finding") from error
 
     def get_name(self) -> str:
-        with self._connect() as connection:
+        with closing(self._connect()) as connection, connection:
             row = connection.execute(
                 "SELECT reviewer_name FROM reviewer_profile WHERE profile_id = 1"
             ).fetchone()
@@ -165,7 +166,7 @@ class SQLiteFindingStore:
         normalized = name.strip()
         if not normalized or len(normalized) > 200:
             raise ValueError("Reviewer name must contain 1 to 200 characters")
-        with self._connect() as connection:
+        with closing(self._connect()) as connection, connection:
             connection.execute(
                 """INSERT INTO reviewer_profile(profile_id, reviewer_name) VALUES (1, ?)
                 ON CONFLICT(profile_id) DO UPDATE SET reviewer_name=excluded.reviewer_name""",
