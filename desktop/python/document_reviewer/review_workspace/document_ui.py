@@ -1,5 +1,7 @@
 from collections.abc import Callable
+from hashlib import sha256
 from pathlib import Path
+from uuid import UUID
 
 from PySide6.QtCore import QThread, Signal
 from PySide6.QtWidgets import (
@@ -13,6 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..design_system import heading, status
+from .api import DocumentRevisionId
 from .application import export_word_pdf
 from .domain import Pagination
 from .local_file import read_limited
@@ -35,9 +38,11 @@ class DocumentJob(QThread):
         self.path = path
         self.converter = converter
         self.docx_reader = docx_reader
+        self.revision_id: DocumentRevisionId | None = None
 
     def run(self) -> None:
         try:
+            self.revision_id = _revision_id(self.path)
             if self.path.suffix.lower() == ".pdf":
                 self.pdf_ready.emit(read_limited(self.path), Pagination.SOURCE_PDF.value)
             elif self.converter is not None:
@@ -48,6 +53,8 @@ class DocumentJob(QThread):
                 self.docx_ready.emit(*self.docx_reader(self.path))
         except DocumentError as error:
             self.failed.emit(str(error))
+        except OSError:
+            self.failed.emit("Le document ne peut pas être lu depuis son emplacement actuel.")
 
 
 class DocumentPanel(QWidget):
@@ -64,6 +71,7 @@ class DocumentPanel(QWidget):
         self.reader = reader
         self.job: DocumentJob | None = None
         self.preview_pending = False
+        self.current_path: Path | None = None
         self.message = QLabel("Ouvrez un fichier PDF ou DOCX.")
         self.message.setWordWrap(True)
         self.open_button = QPushButton("Ouvrir un document…")
@@ -95,6 +103,7 @@ class DocumentPanel(QWidget):
             return
         self.open_button.setEnabled(False)
         self.word_export.setEnabled(False)
+        self.current_path = path
         status(self.message, "Ouverture du document…")
         job = DocumentJob(path, self.converter if convert else None, self.docx_reader, self)
         self.job = job
@@ -119,8 +128,12 @@ class DocumentPanel(QWidget):
         status(self.message, message, "error")
 
     def show_pdf(self, content: bytes, pagination: str) -> None:
+        revision_id = self.job.revision_id if self.job is not None else None
+        if revision_id is None:
+            self.show_error("La révision du document n’a pas pu être identifiée.")
+            return
         try:
-            self.reader.show_pdf(content, Pagination(pagination))
+            self.reader.show_pdf(content, Pagination(pagination), revision_id)
         except DocumentError as error:
             self.show_error(str(error))
             return
@@ -132,10 +145,14 @@ class DocumentPanel(QWidget):
         status(self.message, message, "success")
 
     def show_docx(self, content: bytes, text: str) -> None:
+        revision_id = self.job.revision_id if self.job is not None else None
+        if revision_id is None:
+            self.show_error("La révision du document n’a pas pu être identifiée.")
+            return
         self.preview_pending = True
         status(self.message, "Rendu Word local…")
         try:
-            self.reader.show_docx(content, text)
+            self.reader.show_docx(content, text, revision_id)
         except DocumentError as error:
             self.preview_pending = False
             self.show_error(str(error))
@@ -148,3 +165,11 @@ class DocumentPanel(QWidget):
         else:
             status(self.message, "Aperçu Word indisponible. Réessayer ou utiliser le PDF.", "error")
         self.enable_controls()
+
+
+def _revision_id(path: Path) -> DocumentRevisionId:
+    digest = sha256()
+    with path.open("rb") as document:
+        for chunk in iter(lambda: document.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return DocumentRevisionId(UUID(bytes=digest.digest()[:16]))

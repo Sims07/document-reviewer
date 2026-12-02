@@ -1,5 +1,23 @@
 """Public document reference contracts."""
 
-from .domain import DocumentLocation, DocumentRevisionId, Pagination
+from .domain import (
+    ConfluenceReference,
+    DocumentLocation,
+    DocumentReference,
+    DocumentRevisionId,
+    DocumentSelection,
+    MegaOpexReference,
+    Pagination,
+    ReferenceAssociation,
+)
 
-__all__ = ["DocumentLocation", "DocumentRevisionId", "Pagination"]
+__all__ = [
+    "ConfluenceReference",
+    "DocumentLocation",
+    "DocumentReference",
+    "DocumentRevisionId",
+    "DocumentSelection",
+    "MegaOpexReference",
+    "Pagination",
+    "ReferenceAssociation",
+]

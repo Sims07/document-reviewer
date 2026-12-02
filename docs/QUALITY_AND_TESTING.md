@@ -4,6 +4,8 @@
 
 CI Windows sur Python 3.11.9 : verrous avec empreintes, `pip check`, Ruff, mypy, collecte pytest, tests d’architecture AST, tests métier et Qt sur fixtures synthétiques, couverture lignes et branches, audit des verrous, lancement et installation depuis le ZIP (commande Python accessible via un script batch, lanceur py indisponible, repli sur py, chemin explicite et diagnostic d’échec). Les tests du shell exercent la navigation et la séparation des profils sans contacter les référentiels. Le rapport de couverture établit une première mesure avant fixation d’un seuil. Les tests réels Word et SSO relèvent de la [recette Windows](../desktop/python/WINDOWS.md). Les exigences ci-dessous restent applicables aux prototypes.
 
+Le contexte des remarques vérifie également la compatibilité des colonnes et des règles BO/FO/version avec des cas synthétiques transcrits de `CommentExtractor.bas`, la persistance isolée par campagne, l’obsolescence des ancrages, l’ordre documentaire, l’absence de formules dans le classeur et sa réouverture après écriture.
+
 ## Code
 SOLID, KISS, DRY et YAGNI sans dogmatisme. Fonctions cohésives, responsabilités explicites, types précis, données immuables quand utile, effets aux frontières. Préférer des erreurs typées et explicites ; ne jamais masquer un échec ni confondre absent/0/false. Éviter logique métier dans composants, gros fichiers d'orchestration, duplication des règles, `any` et `@ts-ignore` non justifiés. Refactoriser avec tests, pas de seuil de lignes arbitraire.
 

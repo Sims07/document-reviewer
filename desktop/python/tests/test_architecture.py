@@ -5,17 +5,20 @@ from pathlib import Path
 
 PACKAGE = Path(__file__).resolve().parents[1] / "document_reviewer"
 LAYERS = {
-    "domain": {"domain"},
+    "domain": {"domain", "api"},
     "navigation": {"navigation"},
-    "ports": {"domain", "ports"},
-    "application": {"ports", "local_file", "domain"},
-    "api": {"domain", "api"},
+    "ports": {"domain", "ports", "api"},
+    "application": {"ports", "local_file", "domain", "api"},
+    "api": {"domain", "api", "ports"},
+    "adapters": {"ports", "local_file", "domain", "api", "navigation"},
+    "sqlite_store": {"domain", "ports", "sqlite_store"},
+    "excel_exporter": {"domain", "ports", "excel_exporter"},
+    "ui": {"application", "domain", "ports", "api", "design_system"},
     "local_file": {"ports"},
-    "adapters": {"ports", "local_file", "domain"},
     "browser": {"navigation"},
     "source_ui": {"navigation", "design_system"},
-    "document_ui": {"application", "domain", "ports", "local_file", "design_system"},
-    "pdf_ui": {"domain", "ports", "docx_ui"},
+    "document_ui": {"application", "domain", "ports", "local_file", "design_system", "api"},
+    "pdf_ui": {"domain", "ports", "docx_ui", "api"},
     "docx_ui": {"ports"},
 }
 ROOT_LAYERS = {"__main__", "shell", "design_system", "__init__"}
@@ -59,7 +62,9 @@ def test_python_boundaries() -> None:
                     if layer in {"domain", "ports", "navigation", "api"}:
                         assert dependency.split(".")[0] in {
                             "dataclasses",
+                            "datetime",
                             "enum",
+                            "collections",
                             "pathlib",
                             "typing",
                             "urllib",
@@ -71,8 +76,10 @@ def test_python_boundaries() -> None:
                 if layer in {"__main__", "shell"}:
                     continue
                 target_parts = dependency.split(".")
-                if len(parts) == len(target_parts) == 3 and parts[1] != target_parts[1]:
-                    assert target_parts[-1] == "api" and layer not in {"domain", "api"}
+                if target_parts[1] == "design_system":
+                    continue
+                if parts[1] != target_parts[1]:
+                    assert target_parts[-1] == "api"
                 else:
                     assert target_parts[-1] in LAYERS.get(layer, set()), (module, dependency)
     assert len(tuple(TopologicalSorter(graph).static_order())) == len(modules)

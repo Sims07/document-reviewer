@@ -1,12 +1,15 @@
+import sqlite3
 import sys
 from io import BytesIO
 from pathlib import Path
+from uuid import UUID
 from zipfile import BadZipFile, ZipFile
 
 from defusedxml.common import DefusedXmlException
 from defusedxml.ElementTree import fromstring
 
 from .local_file import read_limited
+from .navigation import stable_reference
 from .ports import DocumentError
 
 _WORD_NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
@@ -21,6 +24,70 @@ _INVALID_DOCX = (
     RuntimeError,
     DefusedXmlException,
 )
+
+
+class SQLiteReferenceCatalog:
+    """Persistence owned by review_workspace; it stores only confirmed stable URLs."""
+
+    def __init__(self, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.path = path
+        with sqlite3.connect(path) as db:
+            db.execute("CREATE TABLE IF NOT EXISTS workspace_schema (version INTEGER NOT NULL)")
+            row = db.execute("SELECT version FROM workspace_schema LIMIT 1").fetchone()
+            if row is None:
+                db.execute("INSERT INTO workspace_schema VALUES (0)")
+                row = (0,)
+            if row[0] > 1:
+                raise RuntimeError("La base de relecture provient d’une version plus récente.")
+            if row[0] < 1:
+                db.executescript("""BEGIN IMMEDIATE;
+                    CREATE TABLE review_references (
+                      item_id TEXT NOT NULL,
+                      kind TEXT NOT NULL CHECK(kind IN ('megaopex','confluence')),
+                      url TEXT NOT NULL, label TEXT NOT NULL, updated_at TEXT NOT NULL,
+                      PRIMARY KEY(item_id, kind));
+                    UPDATE workspace_schema SET version=1;
+                    """)
+
+    def save_reference(self, kind: str, item_id: UUID, url: str, label: str) -> None:
+        if kind not in {"megaopex", "confluence"}:
+            raise ValueError("Type de référence inconnu.")
+        safe_url = stable_reference(url)
+        from urllib.parse import urlsplit
+
+        parsed = urlsplit(safe_url)
+        safe_label = f"{parsed.hostname}{parsed.path}"[:200]
+        from datetime import UTC, datetime
+
+        with sqlite3.connect(self.path) as db:
+            db.execute(
+                """INSERT INTO review_references VALUES(?,?,?,?,?)
+                ON CONFLICT(item_id,kind) DO UPDATE SET url=excluded.url,label=excluded.label,
+                updated_at=excluded.updated_at""",
+                (
+                    str(item_id),
+                    kind,
+                    safe_url,
+                    safe_label or label[:200],
+                    datetime.now(UTC).isoformat(),
+                ),
+            )
+
+    def remove_reference(self, kind: str, item_id: UUID) -> None:
+        with sqlite3.connect(self.path) as db:
+            db.execute(
+                "DELETE FROM review_references WHERE item_id=? AND kind=?", (str(item_id), kind)
+            )
+
+    def references(self, item_id: UUID) -> tuple[str | None, str | None]:
+        with sqlite3.connect(self.path) as db:
+            rows = dict(
+                db.execute(
+                    "SELECT kind,url FROM review_references WHERE item_id=?", (str(item_id),)
+                ).fetchall()
+            )
+        return rows.get("megaopex"), rows.get("confluence")
 
 
 def read_docx_text(source: Path) -> str:
