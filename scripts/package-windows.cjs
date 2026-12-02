@@ -1,0 +1,15 @@
+const { cpSync, mkdirSync, rmSync, renameSync, writeFileSync } = require("node:fs");
+const { join } = require("node:path");
+if (process.platform !== "win32" || process.arch !== "x64") throw new Error("Windows x64 required");
+const target = join("release", "Document-Reviewer");
+rmSync(target, { recursive: true, force: true });
+mkdirSync(target, { recursive: true });
+cpSync("node_modules/electron/dist", target, { recursive: true });
+renameSync(join(target, "electron.exe"), join(target, "Document Reviewer.exe"));
+rmSync(join(target, "resources", "default_app.asar"), { force: true });
+const app = join(target, "resources", "app");
+mkdirSync(app, { recursive: true });
+cpSync("dist", join(app, "dist"), { recursive: true });
+cpSync("dist-main", join(app, "dist-main"), { recursive: true });
+writeFileSync(join(app, "package.json"), JSON.stringify({ name: "document-reviewer", version: "0.1.0", main: "dist-main/shell/main.cjs" }));
+console.log("Portable folder ready:", target);

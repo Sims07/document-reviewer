@@ -1,0 +1,14 @@
+node_modules/
+dist/
+dist-main/
+release/
+coverage/
+playwright-report/
+test-results/
+storybook-static/
+*.docx
+*.docm
+*.pdf
+*.local
+.env*
+!.env.example

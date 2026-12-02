@@ -1,0 +1,47 @@
+{
+  "name": "document-reviewer",
+  "version": "0.1.0",
+  "private": true,
+  "main": "dist-main/shell/main.cjs",
+  "engines": {
+    "node": "24.12.0"
+  },
+  "scripts": {
+    "dev": "npm run build && electron .",
+    "build": "tsc -p tsconfig.main.json && vite build --base ./",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.main.json",
+    "lint": "eslint src tests",
+    "format:check": "prettier --check src tests",
+    "format": "prettier --write src tests",
+    "test": "vitest run",
+    "test:architecture": "vitest run tests/architecture",
+    "test:coverage": "vitest run --coverage",
+    "test:e2e": "playwright test",
+    "check:test-discovery": "node scripts/check-discovery.cjs",
+    "storybook": "storybook dev -p 6006",
+    "build-storybook": "storybook build",
+    "package:windows": "npm run build && node scripts/package-windows.cjs"
+  },
+  "dependencies": {
+    "docx-preview": "0.3.6",
+    "react": "19.2.4",
+    "react-dom": "19.2.4"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "@types/react": "19.2.2",
+    "@types/react-dom": "19.2.2",
+    "@playwright/test": "1.57.0",
+    "@vitest/coverage-v8": "5.0.2",
+    "electron": "45.5.0",
+    "typescript": "5.9.3",
+    "vite": "8.4.0",
+    "vitest": "5.0.2",
+    "eslint": "9.39.1",
+    "typescript-eslint": "8.48.0",
+    "prettier": "3.6.2",
+    "storybook": "10.6.0",
+    "@storybook/react-vite": "10.6.0",
+    "@storybook/addon-a11y": "10.6.0"
+  }
+}

@@ -1,0 +1,18 @@
+main { height: 100vh; display: flex; flex-direction: column; padding: 12px; gap: 12px; overflow: hidden; }
+.app-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+h1, h2, p { margin: 0; }
+h1 { font-size: 21px; }
+h2 { font-size: 16px; }
+.app-header p { color: var(--ds-muted); }
+.size-control { display: flex; gap: 8px; align-items: center; }
+.workspace { display: grid; grid-template-columns: minmax(0, var(--document-width)) minmax(0, 1fr); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 12px; flex: 1; min-height: 0; }
+.panel { background: var(--ds-surface); border: 1px solid var(--ds-border); border-radius: var(--ds-radius); display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
+.document { grid-row: span 2; }
+.panel-header { padding: 10px; display: flex; flex-direction: column; gap: 6px; border-bottom: 1px solid var(--ds-border); }
+.source form { display: flex; flex-direction: column; gap: 4px; }
+.actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.actions .ds-input { flex: 1; min-width: 120px; }
+.actions .ds-status { flex: 1; min-width: 100px; }
+.remote-slot { flex: 1; min-height: 0; display: grid; place-items: center; color: var(--ds-muted); background: var(--ds-bg); }
+.document-content { flex: 1; min-height: 0; overflow: auto; }
+.filename { overflow-wrap: anywhere; }

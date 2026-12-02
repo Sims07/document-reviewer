@@ -1,0 +1,26 @@
+:root {
+  color-scheme: light;
+  --ds-bg: #edf2f7;
+  --ds-surface: #ffffff;
+  --ds-text: #16263a;
+  --ds-muted: #42566f;
+  --ds-border: #8d9eb3;
+  --ds-accent: #1d4ed8;
+  --ds-accent-text: #ffffff;
+  --ds-focus: #174eae;
+  --ds-danger: #a32020;
+  --ds-radius: 8px;
+  font: 14px/1.5 system-ui, sans-serif;
+  color: var(--ds-text);
+  background: var(--ds-bg);
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.ds-button, .ds-input { font: inherit; min-height: 36px; border: 1px solid var(--ds-border); border-radius: var(--ds-radius); }
+.ds-button { background: var(--ds-surface); color: var(--ds-text); cursor: pointer; padding: 5px 12px; }
+.ds-button.primary { background: var(--ds-accent); color: var(--ds-accent-text); border-color: var(--ds-accent); }
+.ds-button:disabled { opacity: .55; cursor: not-allowed; }
+.ds-input { color: var(--ds-text); background: var(--ds-surface); padding: 5px 8px; width: 100%; }
+:focus-visible { outline: 3px solid var(--ds-focus); outline-offset: 2px; }
+.ds-status { color: var(--ds-muted); overflow-wrap: anywhere; margin: 0; }
+.ds-status.error { color: var(--ds-danger); }
