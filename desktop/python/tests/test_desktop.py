@@ -1,3 +1,6 @@
+import sqlite3
+from contextlib import closing
+from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID
 from zipfile import ZipFile
@@ -5,7 +8,7 @@ from zipfile import ZipFile
 import pytest
 from PySide6.QtCore import QObject, Qt, QUrl
 from PySide6.QtGui import QPainter, QPdfWriter
-from PySide6.QtWebEngineCore import QWebEnginePage
+from PySide6.QtWebEngineCore import QWebEngineLoadingInfo, QWebEnginePage
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QSplitter
 
@@ -38,9 +41,9 @@ def test_reject_unsafe_url(address):
 
 
 @pytest.fixture
-def workspace(qtbot):
+def workspace(qtbot, tmp_path):
     owner = QObject()
-    window = Workspace(owner)
+    window = Workspace(owner, tmp_path / "reviews.sqlite3")
     qtbot.addWidget(window)
     yield window
     # Qt requires a profile to outlive its pages.
@@ -101,6 +104,133 @@ def test_switching_document_clears_previous_reference(workspace):
     assert not panel.view.history().canGoBack()
 
 
+@dataclass
+class LoadEvent:
+    address: str
+    result: QWebEngineLoadingInfo.LoadStatus
+    domain: QWebEngineLoadingInfo.ErrorDomain = QWebEngineLoadingInfo.ErrorDomain.NoErrorDomain
+
+    def url(self):
+        return QUrl(self.address)
+
+    def status(self):
+        return self.result
+
+    def errorDomain(self):
+        return self.domain
+
+    def errorCode(self):
+        return 0
+
+    def isErrorPage(self):
+        return False
+
+
+def test_source_association_confirmation_replacement_and_transaction_failure(
+    workspace, monkeypatch, caplog
+):
+    panel = workspace.sources["megaopex"]
+    item_id = UUID(int=1)
+    original = "https://example.invalid/dal?id=42&name=Authentification#decision"
+    replacement = "https://example.invalid/dal?key=synthetic-private-value"
+    panel.select_item(item_id, None)
+
+    def navigate(value):
+        panel.address.setText(value)
+        panel.open_address()
+        panel.loading_changed(
+            panel.page, LoadEvent(value, QWebEngineLoadingInfo.LoadStatus.LoadSucceededStatus)
+        )
+
+    navigate(original)
+    assert panel.associate.isEnabled()
+    panel.associate_current_page()
+    assert panel.message.text() == "Associé"
+    assert workspace.references.references(item_id) == (original, None)
+
+    navigate(replacement)
+    assert "Page différente" in panel.message.text()
+    assert panel.return_to_reference.isEnabled()
+    confirmations = []
+
+    def refuse(title, message, action):
+        confirmations.append(message)
+        return False
+
+    monkeypatch.setattr(panel, "_confirm", refuse)
+    panel.associate_current_page()
+    assert "uniquement sur ce poste" in confirmations[0]
+    assert replacement not in confirmations[0]
+    assert workspace.references.references(item_id) == (original, None)
+
+    monkeypatch.setattr(panel, "_confirm", lambda *_: True)
+    with closing(sqlite3.connect(workspace.references.path)) as db:
+        db.execute("BEGIN IMMEDIATE")
+        panel.associate_current_page()
+        assert panel.message.text().startswith("Erreur de sauvegarde")
+        assert workspace.references.references(item_id) == (original, None)
+        assert panel.associate.isEnabled()
+    panel.associate_current_page()
+    assert panel.message.text() == "Associé"
+    assert workspace.references.references(item_id) == (replacement, None)
+
+    navigate("https://example.invalid/login.action?access_token=synthetic-secret")
+    panel.associate_current_page()
+    assert panel.message.text().startswith("Association refusée")
+    assert "synthetic-secret" not in panel.message.text()
+    assert "synthetic-private-value" not in caplog.text
+    assert workspace.references.references(item_id) == (replacement, None)
+    panel.return_to_reference.trigger()
+    assert panel.message.text() == "Restauration en cours…"
+    assert panel.view.url() == QUrl(replacement)
+
+
+def test_stale_load_frontier_and_failed_restoration_preserve_references(workspace):
+    panel = workspace.sources["confluence"]
+    first, second = UUID(int=1), UUID(int=2)
+    a = "https://example.invalid/dal/a"
+    b = "https://example.invalid/dal/b?key=business#section"
+    workspace.references.save_reference("confluence", first, a, "A")
+    workspace.references.save_reference("confluence", second, b, "B", confirmed=True)
+    panel.select_item(first, a)
+    retired = panel.page
+    panel.select_item(second, b)
+    panel.loading_changed(
+        retired, LoadEvent(a, QWebEngineLoadingInfo.LoadStatus.LoadSucceededStatus)
+    )
+    panel.navigation_blocked(retired)
+    assert panel.item_id == second
+    assert panel.message.text() == "Restauration en cours…"
+    assert not panel.associate.isEnabled()
+
+    panel.loading_changed(
+        panel.page,
+        LoadEvent(
+            b,
+            QWebEngineLoadingInfo.LoadStatus.LoadFailedStatus,
+            QWebEngineLoadingInfo.ErrorDomain.DnsErrorDomain,
+        ),
+    )
+    assert "connexion réseau" in panel.message.text()
+    assert workspace.references.references(first) == (None, a)
+    assert workspace.references.references(second) == (None, b)
+    panel.return_to_reference.trigger()
+    assert panel.message.text() == "Restauration en cours…"
+
+    panel.page.setUrl(QUrl("https://example.invalid/login.action"))
+    panel.loading_changed(
+        panel.page, LoadEvent(b, QWebEngineLoadingInfo.LoadStatus.LoadSucceededStatus)
+    )
+    assert "reconnectez-vous" in panel.message.text()
+    assert workspace.references.references(second) == (None, b)
+    panel.return_to_reference.trigger()
+    panel.loading_changed(
+        panel.page, LoadEvent(b, QWebEngineLoadingInfo.LoadStatus.LoadSucceededStatus)
+    )
+    assert panel.message.text() == "Associé"
+    assert not panel.associate.isEnabled()
+
+
 def write_pdf(path: Path) -> None:
     writer = QPdfWriter(str(path))
     painter = QPainter(writer)
@@ -151,7 +281,9 @@ def test_workspace_restores_selected_campaign_and_dal(qtbot, tmp_path):
     references.save_reference(
         "megaopex", item.item_id, "https://example.invalid/catalogue/dal", "DAL"
     )
-    references.save_reference("confluence", item.item_id, "https://example.invalid/wiki/dal", "DAL")
+    confluence = "https://example.invalid/wiki/dal?key=product#details"
+    references.save_reference("confluence", item.item_id, confluence, "DAL", confirmed=True)
+    references.save_source_origins("confluence", {("sso.example.invalid", 443)})
 
     owner = QObject()
     window = Workspace(owner, database)
@@ -164,7 +296,9 @@ def test_workspace_restores_selected_campaign_and_dal(qtbot, tmp_path):
     assert window.current_selection.revision_id == item.revision.revision_id
     assert "Reprise après fermeture" in window.navigation_label.text()
     assert window.sources["megaopex"].address.text() == "https://example.invalid/catalogue/dal"
-    assert window.sources["confluence"].address.text() == "https://example.invalid/wiki/dal"
+    assert window.sources["confluence"].address.text() == confluence
+    assert ("sso.example.invalid", 443) in window.sources["confluence"].page.policy.allowed
+    assert ("sso.example.invalid", 443) not in window.sources["megaopex"].page.policy.allowed
     assert window.reader.text.toPlainText() == "DAL synthétique"
     for source_panel in window.sources.values():
         source_panel.view.stop()
@@ -173,6 +307,54 @@ def test_workspace_restores_selected_campaign_and_dal(qtbot, tmp_path):
 
     delete(window)
     delete(owner)
+
+
+def test_rapid_campaign_navigation_keeps_document_and_references_together(
+    workspace, qtbot, tmp_path
+):
+    campaigns = workspace.campaigns
+    product = campaigns.create_product("Produit synthétique")
+    version = campaigns.create_version(product.product_id, "v1")
+    campaign = campaigns.create_campaign(version.version_id, "Campagne A")
+    second_version = campaigns.create_version(product.product_id, "v2")
+    other_campaign = campaigns.create_campaign(second_version.version_id, "Campagne B")
+    a = synthetic_docx(tmp_path / "DAL-A.docx")
+    b = synthetic_docx(tmp_path / "DAL-B.docx", "<w:p><w:r><w:t>Document B</w:t></w:r></w:p>")
+    first, second = campaigns.import_documents(campaign.campaign_id, [a, b])
+    other = campaigns.import_documents(other_campaign.campaign_id, [a])[0]
+    for item, name in ((first, "a"), (second, "b"), (other, "other")):
+        for kind in ("megaopex", "confluence"):
+            workspace.references.save_reference(
+                kind, item.item_id, f"https://example.invalid/{kind}/{name}", name
+            )
+
+    def assert_active(item, path, name):
+        qtbot.waitUntil(
+            lambda: workspace.current_id == item.item_id
+            and workspace.document.job is None
+            and not workspace.document.preview_pending,
+            timeout=70_000,
+        )
+        assert workspace.document.current_path == path
+        for kind, panel in workspace.sources.items():
+            assert panel.item_id == item.item_id
+            assert panel.reference == f"https://example.invalid/{kind}/{name}"
+
+    workspace.home.open_item.emit(first.item_id)
+    workspace.next_button.click()
+    assert_active(second, b, "b")
+    workspace.previous_button.click()
+    assert_active(first, a, "a")
+    workspace.finish_button.click()
+    assert_active(second, b, "b")
+    workspace.open_next_todo()
+    assert_active(second, b, "b")
+    workspace.show_home()
+    workspace.home.open_item.emit(other.item_id)
+    assert_active(other, a, "other")
+    workspace.campaigns.set_status(other.item_id, True)
+    workspace.reopen_current()
+    assert_active(other, a, "other")
 
 
 def test_package_is_reproducible(tmp_path):

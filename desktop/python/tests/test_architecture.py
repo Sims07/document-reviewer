@@ -16,7 +16,7 @@ LAYERS = {
     "ui": {"application", "domain", "ports", "api", "design_system"},
     "local_file": {"ports"},
     "browser": {"navigation"},
-    "source_ui": {"navigation", "design_system"},
+    "source_ui": {"navigation", "browser", "ports", "design_system"},
     "document_ui": {"application", "domain", "ports", "local_file", "design_system", "api"},
     "pdf_ui": {"domain", "ports", "docx_ui", "api"},
     "docx_ui": {"ports"},
