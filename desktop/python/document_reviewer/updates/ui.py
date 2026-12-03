@@ -4,10 +4,25 @@ from collections.abc import Callable
 from threading import Event
 
 from PySide6.QtCore import QEvent, QObject, QThread, QTimer
-from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QMainWindow, QPushButton, QWidget
+from PySide6.QtWidgets import (
+    QApplication,
+    QDialog,
+    QDialogButtonBox,
+    QHBoxLayout,
+    QLabel,
+    QMainWindow,
+    QPlainTextEdit,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
 
 from ..design_system import status
-from .api import UPDATE_EXIT, Release
+from .api import UPDATE_EXIT, Release, UpdateCheckError
+
+
+def version_label(version: str, build: int) -> str:
+    return f"{version} (build {build})" if version else f"Build {build}"
 
 
 class UpdateWorker(QThread):
@@ -16,13 +31,15 @@ class UpdateWorker(QThread):
         self.action = action
         self.cancel = Event()
         self.result: Release | None = None
-        self.failed = False
+        self.error = ""
 
     def run(self) -> None:
         try:
             self.result = self.action(self.cancel)
+        except UpdateCheckError as error:
+            self.error = str(error)
         except Exception:
-            self.failed = True
+            self.error = "Une erreur est survenue."
 
 
 class UpdatePanel(QWidget):
@@ -34,6 +51,8 @@ class UpdatePanel(QWidget):
         check: Callable[[], Release | None],
         stage: Callable[[Release, Event], None],
         previous_result: str = "",
+        *,
+        version: str = "",
     ) -> None:
         super().__init__(window)
         self.app = app
@@ -44,15 +63,17 @@ class UpdatePanel(QWidget):
         self.worker: UpdateWorker | None = None
         self.downloading = False
         self.ready = False
-        self.label = QLabel(f"Build {build}")
+        self.installed = version_label(version, build)
+        self.label = QLabel()
         self.button = QPushButton("Rechercher une mise à jour")
         layout = QHBoxLayout(self)
+        layout.addWidget(QLabel(self.installed))
         layout.addWidget(self.label)
         layout.addWidget(self.button)
         self.button.clicked.connect(self.activate)
         window.installEventFilter(self)
         if previous_result == "success":
-            status(self.label, f"Build {build} · Mise à jour installée", "success")
+            status(self.label, "Mise à jour installée", "success")
         elif previous_result == "error":
             status(self.label, "Échec de la mise à jour · Version précédente conservée", "error")
         else:
@@ -79,7 +100,11 @@ class UpdatePanel(QWidget):
         if release is None:
             status(self.label, "Recherche de mise à jour…")
         else:
-            status(self.label, f"Téléchargement du build {release.build}…")
+            if not self.confirm_update(release):
+                return
+            status(
+                self.label, f"Téléchargement de {version_label(release.version, release.build)}…"
+            )
 
         def action(cancel: Event) -> Release | None:
             if release is None:
@@ -92,6 +117,28 @@ class UpdatePanel(QWidget):
         self.button.setText("Annuler")
         self.worker.start()
 
+    def confirm_update(self, release: Release) -> bool:
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Mise à jour de Document Reviewer")
+        layout = QVBoxLayout(dialog)
+        versions = QLabel(
+            f"Version installée · {self.installed}\n"
+            f"Version proposée · {version_label(release.version, release.build)}"
+        )
+        layout.addWidget(versions)
+        notes = QPlainTextEdit(release.notes or "Aucune note de version publiée pour ce build.")
+        notes.setReadOnly(True)
+        notes.setAccessibleName("Nouveautés de la version proposée")
+        layout.addWidget(notes)
+        buttons = QDialogButtonBox()
+        buttons.addButton("Mettre à jour et redémarrer", QDialogButtonBox.ButtonRole.AcceptRole)
+        cancel = buttons.addButton("Annuler", QDialogButtonBox.ButtonRole.RejectRole)
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        cancel.setDefault(True)
+        return dialog.exec() == QDialog.DialogCode.Accepted
+
     def finished(self) -> None:
         worker = self.worker
         if worker is None:
@@ -99,9 +146,11 @@ class UpdatePanel(QWidget):
         self.worker = None
         worker.deleteLater()
         self.button.setEnabled(True)
-        if worker.cancel.is_set() or worker.failed:
+        if worker.cancel.is_set():
+            status(self.label, "Mise à jour annulée")
+        elif worker.error:
             message = (
-                "Mise à jour annulée" if worker.cancel.is_set() else "Mise à jour indisponible"
+                "Téléchargement de la mise à jour échoué." if self.downloading else worker.error
             )
             status(self.label, message, "error")
         elif self.downloading:
@@ -115,10 +164,9 @@ class UpdatePanel(QWidget):
             if self.release is None:
                 status(self.label, "Application à jour", "success")
             else:
-                status(self.label, f"Build {self.release.build} disponible", "success")
-        self.button.setText(
-            "Mettre à jour et redémarrer" if self.release else "Rechercher une mise à jour"
-        )
+                available = version_label(self.release.version, self.release.build)
+                status(self.label, f"{available} disponible", "success")
+        self.button.setText("Voir la mise à jour" if self.release else "Rechercher une mise à jour")
 
     def restart(self) -> None:
         self.app.setQuitOnLastWindowClosed(False)

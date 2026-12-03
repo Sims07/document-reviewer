@@ -2,15 +2,19 @@ import hashlib
 import io
 import json
 import subprocess
+from http.client import HTTPMessage
 from pathlib import Path
+from ssl import SSLCertVerificationError
 from threading import Event
+from urllib.error import HTTPError, URLError
 from zipfile import ZipFile
 
 import pytest
-from PySide6.QtWidgets import QApplication, QMainWindow
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication, QDialog, QLabel, QMainWindow, QPlainTextEdit
 
 from document_reviewer.updates import adapters
-from document_reviewer.updates.api import Release
+from document_reviewer.updates.api import Release, UpdateCheckError
 from document_reviewer.updates.ui import UpdatePanel
 from launcher import activate, load_active
 from package_desktop import build
@@ -47,6 +51,38 @@ def test_release_is_monotone_and_verified():
     data["assets"][0]["browser_download_url"] = "https://example.invalid/package.zip"
     with pytest.raises(ValueError):
         adapters.parse_release(data, 7)
+
+
+def test_release_carries_notes_and_accepts_older_metadata(tmp_path):
+    data = release_data()
+    data["body"] = "  Nouveautés de la version  "
+    assert adapters.parse_release(data, 7).notes == "Nouveautés de la version"
+    (tmp_path / "build.json").write_text('{"build": 7}', encoding="utf-8")
+    assert adapters.read_build_metadata(tmp_path) == (7, "")
+    (tmp_path / "build.json").write_text('{"build": 7, "version": "1.2.3"}', encoding="utf-8")
+    assert adapters.read_build_metadata(tmp_path) == (7, "1.2.3")
+
+
+@pytest.mark.parametrize(
+    ("failure", "message"),
+    [
+        (HTTPError(URL, 403, "synthetic", HTTPMessage(), None), "Accès à GitHub refusé"),
+        (HTTPError(URL, 429, "synthetic", HTTPMessage(), None), "Limite de requêtes"),
+        (URLError(SSLCertVerificationError("synthetic")), "Connexion sécurisée"),
+        (URLError(TimeoutError("synthetic")), "délai prévu"),
+        (URLError("synthetic"), "Connexion à GitHub impossible"),
+        (ValueError("synthetic"), "Publication GitHub invalide"),
+    ],
+)
+def test_update_check_reports_a_safe_reason(monkeypatch, failure, message):
+    class Opener:
+        def open(self, request, timeout):
+            raise failure
+
+    monkeypatch.setattr(adapters, "build_opener", lambda *_: Opener())
+    with pytest.raises(UpdateCheckError, match=message) as error:
+        adapters.check_release(7)
+    assert "synthetic" not in str(error.value)
 
 
 @pytest.mark.parametrize(
@@ -147,16 +183,30 @@ def test_activation_reuses_unchanged_environment(tmp_path, monkeypatch):
     assert load_active(tmp_path) == (candidate, tmp_path / ".venv")
 
 
-def test_update_panel_displays_available_build(qtbot):
+def test_update_panel_displays_versions_and_notes_before_downloading(qtbot, monkeypatch):
     app = QApplication.instance()
     window = QMainWindow()
     qtbot.addWidget(window)
-    release = Release(8, "1.2.3", URL, "a" * 64, 42)
-    panel = UpdatePanel(app, window, 7, lambda: release, lambda *_: None)
+    release = Release(8, "1.2.3", URL, "a" * 64, 42, "Nouveautés")
+    downloads = []
+    panel = UpdatePanel(
+        app, window, 7, lambda: release, lambda *_: downloads.append(1), version="1.2.2"
+    )
     window.statusBar().addPermanentWidget(panel)
     qtbot.waitUntil(lambda: panel.worker is None and panel.release is release)
-    assert panel.button.text() == "Mettre à jour et redémarrer"
-    assert "8" in panel.label.text()
+    assert panel.button.text() == "Voir la mise à jour"
+    assert panel.label.text() == "1.2.3 (build 8) disponible"
+
+    def cancel(dialog):
+        versions = dialog.findChild(QLabel).text()
+        assert "1.2.2 (build 7)" in versions
+        assert "1.2.3 (build 8)" in versions
+        assert dialog.findChild(QPlainTextEdit).toPlainText() == "Nouveautés"
+        return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(QDialog, "exec", cancel)
+    qtbot.mouseClick(panel.button, Qt.MouseButton.LeftButton)
+    assert downloads == []
 
 
 def test_update_panel_can_retry_failure(qtbot):
@@ -165,10 +215,11 @@ def test_update_panel_can_retry_failure(qtbot):
     qtbot.addWidget(window)
 
     def fail():
-        raise OSError("synthetic")
+        raise UpdateCheckError("Accès à GitHub refusé.")
 
     panel = UpdatePanel(app, window, 7, fail, lambda *_: None)
     window.statusBar().addPermanentWidget(panel)
     qtbot.waitUntil(lambda: panel.label.property("state") == "error")
     assert panel.button.isEnabled()
     assert panel.button.text() == "Rechercher une mise à jour"
+    assert panel.label.text() == "Accès à GitHub refusé."
