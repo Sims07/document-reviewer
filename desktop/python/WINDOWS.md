@@ -63,3 +63,12 @@ distribution. Ne supprimez pas le dossier initial ni son environnement virtuel. 
 locale avant changement de version reste recommandée : le retour après utilisation d'une
 nouvelle version dépend de la compatibilité des migrations. La mise à jour ne contourne
 aucune politique Windows.
+
+## Interruption du rendu d’un référentiel
+
+Si MegaOPEX ou Confluence indique « Rendu interrompu », utilisez le bouton ↻
+(Recharger le référentiel). Seul le panneau concerné est recréé ; le profil
+SSO et les références enregistrées sont conservés. Si aucune référence n’a
+été associée, le dialogue d’adresse permet une nouvelle navigation explicite.
+Aucun rechargement automatique en boucle n’est effectué. Cette récupération
+ne couvre pas un arrêt natif du processus principal.
