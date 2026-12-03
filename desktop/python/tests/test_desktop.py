@@ -405,16 +405,22 @@ def test_arrangement_and_maximize_keep_live_views(workspace, qtbot, arrangement,
     views["document"] = workspace.reader.preview.view
     pages = {name: view.page() for name, view in views.items()}
     profiles = {name: page.profile() for name, page in pages.items()}
+    # Qt may complete the initial blank load after the window becomes active.
+    # Establish a completed navigation before observing layout changes.
+    with qtbot.waitSignal(views["document"].loadFinished, timeout=10000):
+        workspace.reader.show_text("Une sélection dans le DAL synthétique")
+    for panel in workspace.sources.values():
+        with qtbot.waitSignal(panel.view.loadFinished, timeout=10000):
+            panel.view.setUrl(QUrl("about:blank"))
     for view in views.values():
         view.setZoomFactor(1.3)
-    workspace.reader.show_text("Une sélection dans le DAL synthétique")
     workspace.reader.text.selectAll()
     item = UUID(int=1)
     workspace.current_id = item
 
     qtbot.waitUntil(workspace.isActiveWindow)
-    load_spies = [QSignalSpy(view.loadStarted) for view in views.values()]
-    url_spies = [QSignalSpy(view.urlChanged) for view in views.values()]
+    load_spies = {name: QSignalSpy(view.loadStarted) for name, view in views.items()}
+    url_spies = {name: QSignalSpy(view.urlChanged) for name, view in views.items()}
     workspace.arrangement_actions[arrangement].trigger()
     assert layout.arrangement == arrangement
     assert {key for key, panel in layout.panels.items() if panel.isVisible()} == visible
@@ -436,7 +442,8 @@ def test_arrangement_and_maximize_keep_live_views(workspace, qtbot, arrangement,
         assert view.page() is pages[name]
         assert view.page().profile() is profiles[name]
         assert view.zoomFactor() == 1.3
-    assert all(spy.count() == 0 for spy in load_spies + url_spies)
+        assert load_spies[name].count() == 0, f"{name}: navigation started"
+        assert url_spies[name].count() == 0, f"{name}: URL changed"
     assert (
         workspace.reader.text.textCursor().selectedText() == "Une sélection dans le DAL synthétique"
     )
