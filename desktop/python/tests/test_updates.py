@@ -53,6 +53,23 @@ def test_release_is_monotone_and_verified():
         adapters.parse_release(data, 7)
 
 
+def test_check_reads_static_manifest(monkeypatch):
+    data = release_data()
+    data["body"] = "Nouveautés"
+
+    class Opener:
+        def open(self, request, timeout):
+            assert request.full_url == (
+                "https://github.com/Sims07/document-reviewer/releases/latest/download/update.json"
+            )
+            assert request.get_header("Accept") == "application/json"
+            return io.BytesIO(json.dumps(data).encode("utf-8"))
+
+    monkeypatch.setattr(adapters, "build_opener", lambda *_: Opener())
+    assert adapters.check_release(7) == Release(8, "1.2.3", URL, "a" * 64, 42, "Nouveautés")
+    assert adapters.check_release(8) is None
+
+
 def test_release_carries_notes_and_accepts_older_metadata(tmp_path):
     data = release_data()
     data["body"] = "  Nouveautés de la version  "

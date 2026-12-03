@@ -31,6 +31,8 @@ dans `desktop/python/pyproject.toml` et rédiger les nouveautés dans
 lisible dans l’application. Le workflow les publie sur GitHub sous le titre qui
 combine la version et le numéro de build. À défaut de fichier, GitHub génère
 les notes à partir des changements du dépôt.
-Le téléchargement est vérifié avec le digest SHA-256 du service
-GitHub Releases ; ce digest ne constitue pas une signature indépendante du compte de
+La release reste en brouillon jusqu’au dépôt du ZIP et du manifeste statique
+`update.json`, construit à partir du ZIP validé et des notes de release.
+Le client lit le manifeste via `/releases/latest/download/update.json`, sans quota REST.
+Le téléchargement est vérifié avec le digest SHA-256 calculé en CI ; ce digest ne constitue pas une signature indépendante du compte de
 publication. Voir [ADR mise à jour](adr/0010-desktop-updates.md).

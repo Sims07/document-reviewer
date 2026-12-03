@@ -37,7 +37,7 @@ jobs:
       - run: python -m pip check
       - run: python -m ruff check .
       - run: python -m ruff format --check .
-      - run: python -m mypy document_reviewer package_desktop.py launcher.py
+      - run: python -m mypy document_reviewer package_desktop.py launcher.py create_update_manifest.py
       - run: python -m pytest --cov --cov-report=term-missing --cov-report=xml:coverage.xml
       - run: python -m pip_audit --require-hashes --disable-pip -r requirements-dev.lock
       - run: python -m document_reviewer --diagnostic
@@ -172,4 +172,8 @@ jobs:
           fi
           gh release create "$tag" "${archives[0]}" --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --title "Document Reviewer ${version} · build ${GITHUB_RUN_NUMBER}" \
-            "${notes_args[@]}" --latest
+            "${notes_args[@]}" --draft
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json body --jq .body > release-notes.txt
+          python3 desktop/python/create_update_manifest.py "${archives[0]}" "$tag" release-notes.txt
+          gh release upload "$tag" dist/update.json --repo "$GITHUB_REPOSITORY"
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest
