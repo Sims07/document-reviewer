@@ -304,7 +304,9 @@ def test_workspace_restores_selected_campaign_and_dal(qtbot, tmp_path):
     references.save_reference(
         "megaopex", item.item_id, "https://example.invalid/catalogue/dal", "DAL"
     )
-    references.save_reference("confluence", item.item_id, "https://example.invalid/wiki/dal", "DAL")
+    confluence = "https://example.invalid/wiki/dal?key=product#details"
+    references.save_reference("confluence", item.item_id, confluence, "DAL", confirmed=True)
+    references.save_source_origins("confluence", {("sso.example.invalid", 443)})
 
     with open_workspace(database) as window:
         window.show()
@@ -315,7 +317,9 @@ def test_workspace_restores_selected_campaign_and_dal(qtbot, tmp_path):
         assert window.current_selection.revision_id == item.revision.revision_id
         assert "Reprise après fermeture" in window.navigation_label.text()
         assert window.sources["megaopex"].address.text() == "https://example.invalid/catalogue/dal"
-        assert window.sources["confluence"].address.text() == "https://example.invalid/wiki/dal"
+        assert window.sources["confluence"].address.text() == confluence
+        assert ("sso.example.invalid", 443) in window.sources["confluence"].page.policy.allowed
+        assert ("sso.example.invalid", 443) not in window.sources["megaopex"].page.policy.allowed
         assert window.reader.text.toPlainText() == "DAL synthétique"
         for source_panel in window.sources.values():
             source_panel.view.stop()
