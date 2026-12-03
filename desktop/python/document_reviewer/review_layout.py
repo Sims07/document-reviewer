@@ -47,7 +47,8 @@ class ReviewLayout(QWidget):
         self.horizontal.splitterMoved.connect(
             lambda: self._remember_ratio(
                 self.horizontal,
-                "document-horizontal" if self.arrangement == ReviewArrangement.DOCUMENT
+                "document-horizontal"
+                if self.arrangement == ReviewArrangement.DOCUMENT
                 else "horizontal",
             )
         )
