@@ -26,6 +26,7 @@ from .review_campaign.api import CampaignId, DalId, ReviewItemSummary, ReviewSta
 from .review_campaign.application import CampaignService, MissingDocumentError
 from .review_campaign.ui import CampaignHome
 from .review_findings.adapters.excel_exporter import OpenpyxlReadingSheetWriter
+from .review_findings.api import PersistenceError
 from .review_findings.application import ReviewFindings, campaign_export_targets
 from .review_findings.domain import DocumentAnchor, PageProvenance
 from .review_findings.ui import ReviewFindingsPanel
@@ -269,10 +270,13 @@ class Workspace(QMainWindow):
             panel.set_zoom(100, persist=False)
         status(self.message, "Préférences d’affichage réinitialisées.", "success")
 
-    def _count_findings(self, campaign_id: CampaignId, dal_id: DalId) -> int:
+    def _count_findings(self, campaign_id: CampaignId, dal_id: DalId) -> int | None:
         if self.review_findings is None:
-            raise RuntimeError("Service de remarques indisponible.")
-        return len(self.review_findings.list_for_dal(campaign_id, dal_id))
+            return None
+        try:
+            return len(self.review_findings.list_for_dal(campaign_id, dal_id))
+        except PersistenceError:
+            return None
 
     def _reading_key(self) -> str | None:
         selection = self.current_selection

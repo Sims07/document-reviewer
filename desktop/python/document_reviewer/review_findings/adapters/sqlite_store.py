@@ -18,10 +18,7 @@ from ..domain import (
     Reviewer,
     ReviewFinding,
 )
-
-
-class PersistenceError(RuntimeError):
-    pass
+from ..ports import PersistenceError
 
 
 class SQLiteFindingStore:

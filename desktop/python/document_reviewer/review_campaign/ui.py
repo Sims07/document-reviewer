@@ -35,7 +35,7 @@ class CampaignHome(QWidget):
     def __init__(
         self,
         service: CampaignService,
-        count_findings: Callable[[CampaignId, DalId], int] | None = None,
+        count_findings: Callable[[CampaignId, DalId], int | None] | None = None,
     ) -> None:
         super().__init__()
         self.service = service
@@ -354,6 +354,11 @@ class CampaignHome(QWidget):
         self.table.setRowCount(len(visible))
         for row, item in enumerate(visible):
             self.rows[row] = item.item_id
+            count = (
+                self.count_findings(item.campaign_id, item.dal_id)
+                if self.count_findings is not None
+                else None
+            )
             values = [
                 item.name,
                 item.document_version or "—",
@@ -361,11 +366,7 @@ class CampaignHome(QWidget):
                 self._status_label(item.status),
                 "Associée" if item.has_megaopex_reference else "À associer",
                 "Associée" if item.has_confluence_reference else "À associer",
-                (
-                    str(self.count_findings(item.campaign_id, item.dal_id))
-                    if self.count_findings is not None
-                    else "Indisponible"
-                ),
+                str(count) if count is not None else "Indisponible",
                 item.last_modified.astimezone().strftime("%d/%m/%Y %H:%M"),
             ]
             for column, value in enumerate(values):

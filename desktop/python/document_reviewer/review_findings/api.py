@@ -15,7 +15,7 @@ from .domain import (
     Reviewer,
     ReviewFinding,
 )
-from .ports import ReviewFindingService
+from .ports import PersistenceError, ReviewFindingService
 
 __all__ = [
     "AnchorState",
@@ -27,6 +27,7 @@ __all__ = [
     "FindingId",
     "FindingPriority",
     "PageProvenance",
+    "PersistenceError",
     "ReadingSheet",
     "ReadingSheetExport",
     "ReadingSheetMetadata",

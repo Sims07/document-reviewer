@@ -15,6 +15,10 @@ from .domain import (
 )
 
 
+class PersistenceError(RuntimeError):
+    """The local findings store could not complete an operation."""
+
+
 class FindingRepository(Protocol):
     def save(self, finding: ReviewFinding) -> None: ...
 

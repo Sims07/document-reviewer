@@ -68,7 +68,8 @@ class QtDocumentReader(QWidget):
             self.go_to_page(value)
         elif mode == "text" and not self.page.isEnabled() and value >= 0:
             self.tabs.setCurrentWidget(self.text)
-            self.text.verticalScrollBar().setValue(value)
+            scroll = self.text.verticalScrollBar()
+            scroll.setValue(min(value, scroll.maximum()))
 
     def sync_page(self, index: int) -> None:
         if self.page.isEnabled() and 0 <= index < self.pdf.pageCount():

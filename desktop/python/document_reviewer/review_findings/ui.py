@@ -38,7 +38,7 @@ from .domain import (
     ReviewFinding,
     export_order,
 )
-from .ports import ExportWriter, ReviewFindingService
+from .ports import ExportWriter, PersistenceError, ReviewFindingService
 
 
 class FindingEditorDialog(QDialog):
@@ -332,6 +332,8 @@ class ReviewFindingsPanel(QWidget):
                     anchor=anchor,
                     reviewer_name=reviewer,
                 )
+            except PersistenceError:
+                status(dialog.validation_error, "Enregistrement impossible. Réessayez.", "error")
             except (ValueError, OSError) as error:
                 status(dialog.validation_error, str(error), "error")
             else:
@@ -379,6 +381,8 @@ class ReviewFindingsPanel(QWidget):
                     reviewer_name=reviewer,
                     revision_id=revision,
                 )
+            except PersistenceError:
+                status(dialog.validation_error, "Enregistrement impossible. Réessayez.", "error")
             except (ValueError, OSError, FindingNotFoundError) as error:
                 status(dialog.validation_error, str(error), "error")
             else:
