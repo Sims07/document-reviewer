@@ -7,12 +7,15 @@ from PySide6.QtGui import QAction, QKeyEvent, QResizeEvent
 from PySide6.QtWidgets import (
     QApplication,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLayout,
     QMenu,
+    QPushButton,
     QSizePolicy,
     QSplitter,
     QSplitterHandle,
+    QTableWidget,
     QToolButton,
     QWidget,
 )
@@ -34,7 +37,15 @@ QPushButton:disabled { background: #edf0f4; color: #59667b; }
 QToolButton:focus, QPushButton:focus, QLineEdit:focus, QSpinBox:focus, QPlainTextEdit:focus {
     border: 2px solid #184aa1;
 }
-QLabel[heading="true"] { font-weight: bold; }
+QLabel[heading="true"] { font-weight: bold; font-size: 15px; }
+QLabel[pageTitle="true"] { font-weight: bold; font-size: 20px; }
+QPushButton[primary="true"] { background: #2459a6; color: white; font-weight: bold; }
+QPushButton[primary="true"]:hover { background: #184581; }
+QPushButton[primary="true"]:disabled { background: #edf0f4; color: #59667b; }
+QTableView { alternate-background-color: #f0f4f9; selection-background-color: #2459a6;
+    selection-color: white; gridline-color: #d3dae4; }
+QHeaderView::section { background: #e7edf5; padding: 5px; border: 0;
+    border-bottom: 1px solid #687991; font-weight: bold; }
 QLabel[state="error"] { color: #9c2525; }
 QLabel[state="success"] { color: #146040; }
 QSplitter::handle { background: #687991; }
@@ -54,6 +65,31 @@ def heading(text: str) -> QLabel:
     label = QLabel(text)
     label.setProperty("heading", True)
     return label
+
+
+def page_title(text: str) -> QLabel:
+    label = QLabel(text)
+    label.setProperty("pageTitle", True)
+    return label
+
+
+def primary_button(text: str) -> QPushButton:
+    button = QPushButton(text)
+    button.setProperty("primary", True)
+    return button
+
+
+def document_table(table: QTableWidget) -> None:
+    table.setAlternatingRowColors(True)
+    table.verticalHeader().setDefaultSectionSize(32)
+    table.verticalHeader().setVisible(False)
+    header = table.horizontalHeader()
+    header.setMinimumSectionSize(65)
+    header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+    header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+    for column, width in enumerate((0, 100, 145, 105, 105, 105, 110, 150)):
+        if column:
+            header.resizeSection(column, width)
 
 
 def status(label: QLabel, text: str, state: str = "") -> None:

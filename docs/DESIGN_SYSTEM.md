@@ -4,6 +4,10 @@
 
 Le module `design_system.py` installe le thème clair Fusion et les styles partagés (boutons, champs, statuts textuels, tableaux, progression et séparateurs). Les dialogues de fichiers sont natifs. Les panneaux composent ces primitives et les vues Qt PDF/WebEngine. Le clavier permet de saisir les URL, ouvrir un document, choisir une page, sélectionner le texte et ajuster les séparateurs. L’état d’ouverture de fichier est visible et bloque un second chargement. L’étoile et le menu « ⋯ » donnent accès à l’association, au remplacement, au retour et à la suppression. Le statut textuel reste visible et distingue une autre page consultée d’un échec de restauration. Les composants sont validés par pytest-qt et la recette Windows. Le contrat web ci-dessous est conservé pour le prototype.
 
+### Tableau de bord des campagnes
+
+Le nom du DAL utilise la largeur restante du tableau ; les autres colonnes sont redimensionnables. Les lignes alternées, le focus et la sélection sont partagés par le Design System. Le menu de gestion regroupe les créations et opérations administratives. L’ouverture du DAL est l’action principale, disponible également par activation clavier de la ligne. Les noms complets sont accessibles par infobulle. Le suivi indique le nombre de DAL terminés et le total.
+
 ### Barres compactes de relecture
 
 `CompactToolbar` affiche un titre, des boutons à symbole sur une seule ligne et le menu « ⋯ ». Les infobulles et les noms accessibles identifient chaque commande. Quand la largeur diminue, les actions passent dans le menu en conservant leur disponibilité et leur libellé. La préférence « Commandes dans les menus » utilise le même composant. Les états d’association et de chargement utilisent un texte accessible avec le statut visuel. Le champ d’adresse, les autorisations de sites et les actions métier moins fréquentes s’ouvrent à la demande. Les variantes sont exercées par les tests pytest-qt et la [recette Windows](../desktop/python/WINDOWS.md).

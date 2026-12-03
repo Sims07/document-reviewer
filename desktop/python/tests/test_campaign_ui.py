@@ -1,6 +1,9 @@
 from pathlib import Path
 from uuid import UUID
 
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QHeaderView
+
 from document_reviewer.review_campaign.adapters import LocalDocumentInspector, SQLiteCampaignStore
 from document_reviewer.review_campaign.application import CampaignService
 from document_reviewer.review_campaign.ui import CampaignHome
@@ -24,6 +27,7 @@ def test_campaign_dashboard_search_filter_and_open_keyboard(qtbot, tmp_path: Pat
 
     home = CampaignHome(service)
     qtbot.addWidget(home)
+    home.resize(1440, 800)
     home.show()
     home.refresh_products()
     qtbot.waitUntil(lambda: home.table.rowCount() == 1)
@@ -31,6 +35,14 @@ def test_campaign_dashboard_search_filter_and_open_keyboard(qtbot, tmp_path: Pat
     assert home.progress.value() == 0
     assert home.table.item(0, 2).text() == "Disponible"
     assert home.open_button.isEnabled() is False
+    assert home.table.horizontalHeader().sectionResizeMode(0) == QHeaderView.ResizeMode.Stretch
+    # The Windows runner may constrain the top-level window to a smaller desktop.
+    other_width = sum(home.table.columnWidth(i) for i in range(1, home.table.columnCount()))
+    available = home.table.viewport().width() - other_width
+    expected = max(home.table.horizontalHeader().minimumSectionSize(), available)
+    qtbot.waitUntil(lambda: abs(home.table.columnWidth(0) - expected) <= 1)
+    assert home.table.item(0, 0).toolTip() == home.table.item(0, 0).text()
+    assert home.open_button.property("primary") is True
 
     home.search.setText("introuvable")
     assert home.table.rowCount() == 0
@@ -43,3 +55,7 @@ def test_campaign_dashboard_search_filter_and_open_keyboard(qtbot, tmp_path: Pat
     home.open_item.connect(opened.append)
     home.open_button.click()
     assert opened == [item.item_id]
+    home.table.setCurrentCell(0, 0)
+    home.table.setFocus()
+    qtbot.keyClick(home.table, Qt.Key.Key_Return)
+    assert opened == [item.item_id, item.item_id]

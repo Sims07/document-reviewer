@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QInputDialog,
     QLabel,
     QLineEdit,
+    QMenu,
     QMessageBox,
     QProgressBar,
     QPushButton,
@@ -20,7 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..design_system import heading, status
+from ..design_system import document_table, page_title, primary_button, status
 from .api import CampaignId, ProductId, ProductVersionId, ReviewStatus
 from .application import CampaignService
 
@@ -75,24 +76,23 @@ class CampaignHome(QWidget):
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setSortingEnabled(True)
         self.table.setAccessibleName("Documents de la campagne")
+        document_table(self.table)
 
         controls = QHBoxLayout()
-        self.add_product = QPushButton("Nouveau produit…")
-        self.add_version = QPushButton("Nouvelle version…")
-        self.add_campaign = QPushButton("Nouvelle campagne…")
-        self.manage = QPushButton("Gérer l’élément sélectionné…")
+        self.manage_menu = QMenu(self)
+        self.add_product = self.manage_menu.addAction("Nouveau produit…")
+        self.add_version = self.manage_menu.addAction("Nouvelle version…")
+        self.add_campaign = self.manage_menu.addAction("Nouvelle campagne…")
+        self.manage_menu.addSeparator()
+        self.manage = self.manage_menu.addAction("Gérer l’élément sélectionné…")
+        management = QPushButton("Gérer les campagnes")
+        management.setMenu(self.manage_menu)
         self.import_files = QPushButton("Importer des DAL…")
         self.import_folder = QPushButton("Importer un dossier…")
         self.export_campaign_button = QPushButton("Exporter les FDL…")
-        for button in (
-            self.add_product,
-            self.add_version,
-            self.add_campaign,
-            self.manage,
-            self.import_files,
-            self.import_folder,
-            self.export_campaign_button,
-        ):
+        controls.addWidget(management)
+        controls.addStretch(1)
+        for button in (self.import_files, self.import_folder, self.export_campaign_button):
             controls.addWidget(button)
         selectors = QHBoxLayout()
         for label, control in (
@@ -105,25 +105,29 @@ class CampaignHome(QWidget):
         filters = QHBoxLayout()
         filters.addWidget(self.search, 1)
         filters.addWidget(self.filter)
-        self.open_button = QPushButton("Ouvrir le DAL")
+        self.open_button = primary_button("Ouvrir le DAL")
         self.open_button.setDefault(True)
         self.open_button.setEnabled(False)
 
         layout = QVBoxLayout(self)
-        layout.addWidget(heading("Campagnes de relecture"))
-        layout.addLayout(controls)
+        layout.setContentsMargins(16, 16, 16, 12)
+        layout.setSpacing(10)
+        layout.addWidget(page_title("Campagnes de relecture"))
         layout.addLayout(selectors)
-        layout.addLayout(filters)
-        layout.addWidget(self.progress)
+        layout.addLayout(controls)
         layout.addWidget(self.stats)
+        layout.addWidget(self.progress)
+        layout.addLayout(filters)
         layout.addWidget(self.table, 1)
-        layout.addWidget(self.open_button)
-        layout.addWidget(self.message)
+        footer = QHBoxLayout()
+        footer.addWidget(self.message, 1)
+        footer.addWidget(self.open_button)
+        layout.addLayout(footer)
 
-        self.add_product.clicked.connect(self.create_product)
-        self.add_version.clicked.connect(self.create_version)
-        self.add_campaign.clicked.connect(self.create_campaign)
-        self.manage.clicked.connect(self.manage_selected)
+        self.add_product.triggered.connect(self.create_product)
+        self.add_version.triggered.connect(self.create_version)
+        self.add_campaign.triggered.connect(self.create_campaign)
+        self.manage.triggered.connect(self.manage_selected)
         self.product.currentIndexChanged.connect(self.refresh_versions)
         self.version.currentIndexChanged.connect(self.refresh_campaigns)
         self.campaign.currentIndexChanged.connect(self.refresh_table)
@@ -134,7 +138,7 @@ class CampaignHome(QWidget):
         self.open_button.clicked.connect(self.open_selected)
         self.export_campaign_button.clicked.connect(self._export_campaign)
         self.table.itemSelectionChanged.connect(self._selection_changed)
-        self.table.cellDoubleClicked.connect(lambda _row, _column: self.open_selected())
+        self.table.cellActivated.connect(lambda _row, _column: self.open_selected())
         self.refresh_products()
 
     def _selected_id(self, combo: QComboBox) -> UUID | None:
@@ -357,6 +361,7 @@ class CampaignHome(QWidget):
             for column, value in enumerate(values):
                 cell = QTableWidgetItem(value)
                 cell.setData(Qt.ItemDataRole.UserRole, str(item.item_id))
+                cell.setToolTip(value)
                 self.table.setItem(row, column, cell)
         self.table.setSortingEnabled(True)
         total = len(data)
@@ -364,6 +369,7 @@ class CampaignHome(QWidget):
         todo = sum(item.status is ReviewStatus.TODO for item in data)
         working = total - todo - done
         linked = sum(item.has_megaopex_reference and item.has_confluence_reference for item in data)
+        self.progress.setFormat(f"{done}/{total} DAL terminés · %p %")
         self.progress.setValue(round(done * 100 / total) if total else 0)
         self.stats.setText(
             f"{total} DAL · {todo} à traiter · {working} en cours · {done} terminés · "
@@ -372,7 +378,7 @@ class CampaignHome(QWidget):
         self._selection_changed()
 
     def _selection_changed(self) -> None:
-        self.open_button.setEnabled(self.table.currentRow() >= 0)
+        self.open_button.setEnabled(bool(self.table.selectedItems()))
 
     def _export_campaign(self) -> None:
         if self.current_campaign is not None:
