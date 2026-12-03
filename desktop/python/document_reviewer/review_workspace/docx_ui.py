@@ -16,7 +16,7 @@ from PySide6.QtWebEngineCore import (
     QWebEngineUrlSchemeHandler,
 )
 from PySide6.QtWebEngineWidgets import QWebEngineView
-from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from .ports import DocumentError
 
@@ -142,23 +142,9 @@ class DocxPreview(QWidget):
         self.view.titleChanged.connect(self.title_changed)
         self.view.loadFinished.connect(self.loaded)
         self.view.page().renderProcessTerminated.connect(lambda *_: self.complete(False))
-        controls = QHBoxLayout()
-        minus = QPushButton("−")
-        minus.setAccessibleName("Réduire le zoom Word")
-        plus = QPushButton("+")
-        plus.setAccessibleName("Augmenter le zoom Word")
-        minus.clicked.connect(lambda: self.zoom(-0.1))
-        plus.clicked.connect(lambda: self.zoom(0.1))
-        controls.addWidget(minus)
-        controls.addWidget(plus)
-        controls.addStretch()
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addLayout(controls)
         layout.addWidget(self.view, 1)
-
-    def zoom(self, delta: float) -> None:
-        self.view.setZoomFactor(max(0.3, min(2.5, self.view.zoomFactor() + delta)))
 
     def show_document(self, content: bytes) -> None:
         try:

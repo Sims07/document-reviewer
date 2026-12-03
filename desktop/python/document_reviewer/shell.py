@@ -7,17 +7,20 @@ from uuid import UUID
 from PySide6.QtCore import QObject, QSignalBlocker, QSize, QStandardPaths, Qt, QTimer
 from PySide6.QtGui import QAction, QCloseEvent, QKeyEvent, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
+    QComboBox,
     QDockWidget,
     QFileDialog,
+    QHBoxLayout,
     QLabel,
     QMainWindow,
     QMessageBox,
+    QSizePolicy,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
 
-from .design_system import CompactToolbar, status
+from .design_system import CompactToolbar, heading, status
 from .review_campaign.adapters import LocalDocumentInspector, SQLiteCampaignStore
 from .review_campaign.api import CampaignId, DalId, ReviewItemSummary, ReviewStatus
 from .review_campaign.application import CampaignService, MissingDocumentError
@@ -128,32 +131,41 @@ class Workspace(QMainWindow):
         self.current_campaign: CampaignId | None = None
         self.findings_dock: QDockWidget | None = None
         self.findings_panel: ReviewFindingsPanel | None = None
-        self.toolbar = CompactToolbar("Aucun DAL sélectionné", "Actions de relecture")
-        self.navigation_label = self.toolbar.title
-        self.back_button = self.toolbar.command("Tableau de bord", self.show_home, "⌂")
+        self.toolbar = CompactToolbar("Navigation", "Actions de relecture")
+        self.navigation_label = heading("Aucun DAL sélectionné")
+        self.navigation_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.navigation_label.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
+        )
+        self.back_button = self.toolbar.command("Tableau de bord", self.show_home, "Retour aux DAL")
+        self.findings_action = self.toolbar.command("Remarques", self.toggle_findings, "Remarques")
+        self.findings_action.setEnabled(False)
+        self.finish_button = self.toolbar.command(
+            "Terminer et passer au suivant", self.finish_and_next, "Terminer et suivant"
+        )
         self.previous_button = self.toolbar.command(
             "DAL précédent", lambda: self.move_item(-1), "←"
         )
         self.next_button = self.toolbar.command("DAL suivant", lambda: self.move_item(1), "→")
-        self.findings_action = self.toolbar.command("Remarques", self.toggle_findings, "✎")
-        self.findings_action.setEnabled(False)
-        self.finish_button = self.toolbar.command(
-            "Terminer et passer au suivant", self.finish_and_next, "✓"
-        )
         self.next_open_button = self.toolbar.command("Prochain non terminé", self.open_next_todo)
         self.reopen_button = self.toolbar.command("Rouvrir la relecture", self.reopen_current)
         self.export_campaign_button = self.toolbar.command(
             "Exporter les FDL de la campagne…", self.export_campaign_findings
         )
         self.arrangement_actions: dict[ReviewArrangement, QAction] = {}
+        self.arrangement_picker = QComboBox()
+        self.arrangement_picker.setAccessibleName("Disposition des panneaux")
         for arrangement, label in (
             (ReviewArrangement.TRIPTYCH, "Disposition · Triptyque"),
+            (ReviewArrangement.DOCUMENT, "Disposition · Lecture du DAL"),
             (ReviewArrangement.MEGAOPEX, "Disposition · Comparer DAL et MegaOPEX"),
             (ReviewArrangement.CONFLUENCE, "Disposition · Comparer DAL et Confluence"),
         ):
             action = self.toolbar.command(label, partial(self.review_layout.select, arrangement))
             action.setCheckable(True)
             self.arrangement_actions[arrangement] = action
+            self.arrangement_picker.addItem(label.removeprefix("Disposition · "), arrangement.value)
+        self.arrangement_picker.currentIndexChanged.connect(self._select_arrangement)
         self.restore_layout_action = self.toolbar.command(
             "Restaurer la disposition (Échap)", self.review_layout.restore
         )
@@ -171,6 +183,10 @@ class Workspace(QMainWindow):
         layout = QVBoxLayout(review_page)
         layout.setContentsMargins(5, 5, 5, 5)
         layout.setSpacing(4)
+        context = QHBoxLayout()
+        context.addWidget(self.navigation_label, 1)
+        context.addWidget(self.arrangement_picker)
+        layout.addLayout(context)
         layout.addWidget(self.toolbar)
         layout.addWidget(self.review_layout, 1)
         self.stack.addWidget(review_page)
@@ -197,7 +213,15 @@ class Workspace(QMainWindow):
     def maximize_panel(self, key: str) -> None:
         self.review_layout.toggle_maximize(key)
 
+    def _select_arrangement(self, index: int) -> None:
+        if index >= 0:
+            self.review_layout.select(ReviewArrangement(self.arrangement_picker.itemData(index)))
+
     def update_layout_actions(self) -> None:
+        with QSignalBlocker(self.arrangement_picker):
+            self.arrangement_picker.setCurrentIndex(
+                self.arrangement_picker.findData(self.review_layout.arrangement.value)
+            )
         for mode, action in self.arrangement_actions.items():
             action.setChecked(self.review_layout.arrangement == mode)
         active = self.review_layout.maximized
@@ -422,8 +446,16 @@ class Workspace(QMainWindow):
 
     def _update_actions(self, state: ReviewStatus | None = None) -> None:
         active = self.current_id is not None
-        self.previous_button.setEnabled(active)
-        self.next_button.setEnabled(active)
+        items = self._items() if active else ()
+        index = next((i for i, item in enumerate(items) if item.item_id == self.current_id), -1)
+        self.previous_button.setEnabled(index > 0)
+        self.next_button.setEnabled(0 <= index < len(items) - 1)
+        if index >= 0:
+            label = "Terminé" if state is ReviewStatus.DONE else "En cours"
+            self.toolbar.title.setText(f"DAL {index + 1}/{len(items)} · {label}")
+            self.toolbar.title.setToolTip(self.toolbar.title.text())
+        else:
+            self.toolbar.title.setText("Navigation")
         self.next_open_button.setEnabled(active)
         self.finish_button.setEnabled(active and state is not ReviewStatus.DONE)
         self.reopen_button.setEnabled(active and state is ReviewStatus.DONE)

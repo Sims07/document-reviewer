@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..design_system import CompactToolbar, status
+from ..design_system import CompactToolbar, heading, primary_button, status
 from .browser import SourcePage
 from .navigation import origin, origin_address, requires_reference_confirmation, stable_reference
 from .ports import ReferenceCatalog, ReferenceStorageError
@@ -67,13 +67,13 @@ class SourcePanel(QWidget):
         self.saving = False
 
         self.toolbar = CompactToolbar(name, f"Autres actions {name}")
-        self.toolbar.command("Afficher ou modifier l’adresse", self.address_dialog_open, "URL")
+        self.toolbar.command("Afficher ou modifier l’adresse", self.address_dialog_open, "Adresse")
         self.maximize_action = self.toolbar.command("Maximiser le panneau", toggle_maximize, "⤢")
         self.back = self.toolbar.command("Page précédente", view.back, "←")
         self.forward = self.toolbar.command("Page suivante", view.forward, "→")
         self.toolbar.command("Actualiser la page", view.reload, "↻")
         self.associate = self.toolbar.command(
-            "Associer cette page au DAL", self.associate_current_page, "☆"
+            "Associer cette page au DAL", self.associate_current_page, "Associer"
         )
         self.toolbar.command("Réduire le zoom", lambda: self.zoom(-0.1), "−")
         self.toolbar.command("Agrandir le zoom", lambda: self.zoom(0.1), "+")
@@ -99,6 +99,22 @@ class SourcePanel(QWidget):
         layout.setSpacing(3)
         layout.addWidget(self.toolbar)
         layout.addWidget(self.message)
+        self.empty_state = QWidget()
+        empty_layout = QVBoxLayout(self.empty_state)
+        empty_layout.addStretch(1)
+        empty_layout.addWidget(
+            heading("Aucune référence associée"), alignment=Qt.AlignmentFlag.AlignHCenter
+        )
+        help_text = QLabel(f"Retrouvez la page {name} correspondant au DAL, puis associez-la.")
+        help_text.setWordWrap(True)
+        help_text.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        empty_layout.addWidget(help_text)
+        self.open_source = primary_button(f"Ouvrir {name}…")
+        self.open_source.clicked.connect(self.address_dialog_open)
+        empty_layout.addWidget(self.open_source, alignment=Qt.AlignmentFlag.AlignHCenter)
+        empty_layout.addStretch(1)
+        self.empty_state.hide()
+        layout.addWidget(self.empty_state, 1)
         layout.addWidget(view, 1)
         self.address_dialog = QDialog(self)
         self.address_dialog.setWindowTitle(f"Adresse · {name}")
@@ -178,6 +194,17 @@ class SourcePanel(QWidget):
 
     def _show_association(self) -> None:
         self._update_actions()
+        url = self.page.url()
+        empty = (
+            self.item_id is not None
+            and self.reference is None
+            and (url.isEmpty() or url == _BLANK)
+            and not self.blocked_sites
+            and not self.blocked
+            and self.restore_error is None
+        )
+        self.empty_state.setVisible(empty)
+        self.view.setVisible(not empty)
         if self.blocked_sites:
             status(self.message, "Site bloqué · Menu ⋯ pour examiner l’adresse.", "error")
         elif self.item_id is None:
@@ -270,6 +297,8 @@ class SourcePanel(QWidget):
         self._clear_blocked_sites()
         self.restore_error = None
         self.address_dialog.accept()
+        self.empty_state.hide()
+        self.view.show()
         self.page.setUrl(url)
 
     def zoom(self, delta: float) -> None:

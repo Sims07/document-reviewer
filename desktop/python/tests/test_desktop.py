@@ -396,6 +396,7 @@ def test_rich_docx_with_field_and_table(workspace, qtbot, tmp_path):
     ("arrangement", "visible"),
     [
         (ReviewArrangement.TRIPTYCH, {"document", "megaopex", "confluence"}),
+        (ReviewArrangement.DOCUMENT, {"document", "megaopex", "confluence"}),
         (ReviewArrangement.MEGAOPEX, {"document", "megaopex"}),
         (ReviewArrangement.CONFLUENCE, {"document", "confluence"}),
     ],
@@ -427,6 +428,7 @@ def test_arrangement_and_maximize_keep_live_views(workspace, qtbot, arrangement,
     url_spies = {name: QSignalSpy(view.urlChanged) for name, view in views.items()}
     workspace.arrangement_actions[arrangement].trigger()
     assert layout.arrangement == arrangement
+    assert workspace.arrangement_picker.currentData() == arrangement.value
     assert {key for key, panel in layout.panels.items() if panel.isVisible()} == visible
     actions = {"document": workspace.document.maximize_action}
     actions.update({key: panel.maximize_action for key, panel in workspace.sources.items()})
@@ -662,3 +664,17 @@ def test_rapid_campaign_navigation_keeps_document_and_references_together(
     workspace.campaigns.set_status(other.item_id, True)
     workspace.reopen_current()
     assert_active(other, a, "other")
+
+
+def test_source_empty_state_does_not_replace_browser(workspace):
+    panel = workspace.sources["megaopex"]
+    page_before = panel.view.page()
+    panel.select_item(UUID(int=1), None)
+    selected_page = panel.view.page()
+    assert selected_page is not page_before
+    assert not panel.empty_state.isHidden()
+    assert panel.view.isHidden()
+    assert panel.open_source.text() == "Ouvrir MegaOPEX…"
+    panel.clear_item()
+    assert panel.empty_state.isHidden()
+    assert not panel.view.isHidden()

@@ -11,7 +11,8 @@ Vérifier démarrage, SSO, politiques réseau et ergonomie sur le poste autoris�
 
 ## Évolution de l’espace de relecture
 
-Le triptyque reste la disposition initiale. La comparaison et la maximisation
+Le triptyque reste la disposition initiale. La disposition Lecture du DAL privilégie sa largeur sans masquer les deux référentiels.
+La comparaison et la maximisation
 masquent des panneaux dans les séparateurs existants. Les vues Qt, leurs pages et
 leurs profils restent les mêmes pendant ces changements. La maximisation est
 temporaire. À la réouverture, l’application rétablit la disposition de base,
