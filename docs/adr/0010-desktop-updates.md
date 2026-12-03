@@ -1,6 +1,6 @@
 # ADR-0010 — Mise à jour intégrée du desktop
 
-- Statut : proposé.
+- Statut : accepté.
 
 Le ZIP portable et Python 3.11 restent la distribution. Les releases publiques validées
 sur main fournissent un numéro de build monotone et le digest SHA-256 de leur unique ZIP.
@@ -21,7 +21,9 @@ reste indépendant. La restauration après migrations réelles relève de la pro
 de sauvegarde ; aucune rétrogradation automatique de la base.
 
 Les requêtes HTTPS concernent exclusivement le dépôt public et les hôtes GitHub de
-distribution. Aucun jeton ni donnée métier. Le digest est une vérification d'intégrité
-fournie par GitHub et ne protège pas contre une compromission du compte de publication.
+distribution. Aucun jeton ni donnée métier. Le manifeste statique `update.json` est joint au ZIP avant publication de la release.
+Le client lit uniquement `/releases/latest/download/update.json`, sans API REST ni token.
+Le digest est une vérification d'intégrité
+calculée sur le ZIP validé par la CI et ne protège pas contre une compromission du compte de publication.
 Le contrôle des chemins, tailles et types d'entrées ZIP précède l'extraction. Le
 mécanisme ne doit pas être utilisé si le poste ou l'organisation interdit le canal.

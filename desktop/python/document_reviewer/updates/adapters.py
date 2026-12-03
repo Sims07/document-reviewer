@@ -20,10 +20,10 @@ from zipfile import ZipFile
 from .api import Release, UpdateCheckError
 
 REPOSITORY = "Sims07/document-reviewer"
-FEED = f"https://api.github.com/repos/{REPOSITORY}/releases/latest"
+FEED = f"https://github.com/{REPOSITORY}/releases/latest/download/update.json"
 MAX_ARCHIVE = 100 * 1024 * 1024
 MAX_EXTRACTED = 200 * 1024 * 1024
-HOSTS = {"api.github.com", "github.com", "release-assets.githubusercontent.com"}
+HOSTS = {"github.com", "release-assets.githubusercontent.com"}
 VERSION = r"[0-9]+\.[0-9]+\.[0-9]+"
 ASSET = re.compile(rf"document-reviewer-python-({VERSION})\.zip")
 TAG = re.compile(r"desktop-build-([1-9][0-9]{0,9})")
@@ -115,7 +115,7 @@ def parse_release(data: object, current: int) -> Release | None:
 
 def check_release(current: int) -> Release | None:
     opener = build_opener(ReleaseRedirect())
-    request = Request(FEED, headers={"Accept": "application/vnd.github+json"})
+    request = Request(FEED, headers={"Accept": "application/json", "Cache-Control": "no-cache"})
     try:
         with opener.open(request, timeout=15) as response:
             payload = response.read(1024 * 1024 + 1)
@@ -130,7 +130,7 @@ def check_release(current: int) -> Release | None:
         elif error.code in (401, 403, 407):
             message = "Accès à GitHub refusé."
         elif error.code == 404:
-            message = "Aucune publication accessible sur GitHub."
+            message = "Manifeste de mise à jour indisponible sur GitHub."
         else:
             message = f"GitHub a renvoyé une erreur HTTP {error.code}."
         raise UpdateCheckError(message) from error
