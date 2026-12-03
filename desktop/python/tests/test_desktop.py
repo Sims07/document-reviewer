@@ -678,3 +678,29 @@ def test_source_empty_state_does_not_replace_browser(workspace):
     panel.clear_item()
     assert panel.empty_state.isHidden()
     assert not panel.view.isHidden()
+
+
+def test_renderer_failure_isolated_and_explicit_recovery(workspace):
+    panel = workspace.sources["confluence"]
+    other = workspace.sources["megaopex"]
+    item = UUID(int=1)
+    address = "https://example.invalid/dal/one"
+    workspace.references.save_reference("confluence", item, address, "A")
+    panel.select_item(item, address)
+    old = panel.page
+    profile = old.profile()
+    other_page = other.page
+    reason = QWebEnginePage.RenderProcessTerminationStatus.CrashedTerminationStatus
+    old.renderProcessTerminated.emit(reason, 1)
+    assert panel.renderer_failed
+    assert panel.message.property("state") == "error"
+    assert not panel.associate.isEnabled()
+    assert other.page is other_page
+    assert workspace.references.references(item) == (None, address)
+    panel.reload_action.trigger()
+    assert panel.page is not old
+    assert panel.page.profile() is profile
+    assert panel.pending_restore == QUrl(address)
+    panel.renderer_terminated(old, reason, 1)
+    assert not panel.renderer_failed
+    assert workspace.references.references(item) == (None, address)

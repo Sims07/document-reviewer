@@ -2,7 +2,7 @@ from collections.abc import Callable
 from uuid import UUID
 
 from PySide6.QtCore import Qt, QUrl
-from PySide6.QtWebEngineCore import QWebEngineLoadingInfo
+from PySide6.QtWebEngineCore import QWebEngineLoadingInfo, QWebEnginePage
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import (
     QApplication,
@@ -65,13 +65,14 @@ class SourcePanel(QWidget):
         self.page_ready = False
         self.blocked = False
         self.saving = False
+        self.renderer_failed = False
 
         self.toolbar = CompactToolbar(name, f"Autres actions {name}")
         self.toolbar.command("Afficher ou modifier l’adresse", self.address_dialog_open, "Adresse")
         self.maximize_action = self.toolbar.command("Maximiser le panneau", toggle_maximize, "⤢")
         self.back = self.toolbar.command("Page précédente", view.back, "←")
         self.forward = self.toolbar.command("Page suivante", view.forward, "→")
-        self.toolbar.command("Actualiser la page", view.reload, "↻")
+        self.reload_action = self.toolbar.command("Actualiser la page", self.reload, "↻")
         self.associate = self.toolbar.command(
             "Associer cette page au DAL", self.associate_current_page, "Associer"
         )
@@ -151,9 +152,34 @@ class SourcePanel(QWidget):
         page.urlChanged.connect(lambda url: self._url_changed(page, url))
         page.loadingChanged.connect(lambda info: self.loading_changed(page, info))
         page.blocked.connect(lambda: self.navigation_blocked(page))
+        page.renderProcessTerminated.connect(
+            lambda reason, code: self.renderer_terminated(page, reason, code)
+        )
         page.origin_blocked.connect(
             lambda address: self.report_blocked_site(address) if page is self.page else None
         )
+
+    def renderer_terminated(
+        self, page: SourcePage, reason: QWebEnginePage.RenderProcessTerminationStatus, code: int
+    ) -> None:
+        if page is not self.page:
+            return
+        self.renderer_failed = True
+        self.page_ready = False
+        self.pending_restore = None
+        self._show_association()
+
+    def reload(self) -> None:
+        if not self.renderer_failed:
+            self.view.reload()
+            return
+        if self.reference is not None:
+            self.retry_restore()
+        else:
+            self._reset_page()
+            self._clear_blocked_sites()
+            self._show_association()
+            self.address_dialog_open()
 
     def _reset_page(self) -> None:
         # Keep the source profile (including SSO session), isolate the document's
@@ -161,6 +187,7 @@ class SourcePanel(QWidget):
         retired = self.page
         self.page = retired.fresh_page(self.view)
         self.page_ready = False
+        self.renderer_failed = False
         self.blocked = False
         self.pending_restore = None
         self.restore_error = None
@@ -173,8 +200,11 @@ class SourcePanel(QWidget):
         self.address.clear()
 
     def _update_actions(self) -> None:
-        self.back.setEnabled(self.view.history().canGoBack())
-        self.forward.setEnabled(self.view.history().canGoForward())
+        self.back.setEnabled(not self.renderer_failed and self.view.history().canGoBack())
+        self.forward.setEnabled(not self.renderer_failed and self.view.history().canGoForward())
+        self.reload_action.setText(
+            "Recharger le référentiel" if self.renderer_failed else "Actualiser la page"
+        )
         current = self.page.url()
         matches = self.reference is not None and current == QUrl(self.reference)
         self.associate.setText(
@@ -201,11 +231,14 @@ class SourcePanel(QWidget):
             and (url.isEmpty() or url == _BLANK)
             and not self.blocked_sites
             and not self.blocked
+            and not self.renderer_failed
             and self.restore_error is None
         )
         self.empty_state.setVisible(empty)
         self.view.setVisible(not empty)
-        if self.blocked_sites:
+        if self.renderer_failed:
+            status(self.message, "Rendu interrompu · Recharger le référentiel (↻).", "error")
+        elif self.blocked_sites:
             status(self.message, "Site bloqué · Menu ⋯ pour examiner l’adresse.", "error")
         elif self.item_id is None:
             status(self.message, "Aucun DAL sélectionné.")
@@ -290,7 +323,7 @@ class SourcePanel(QWidget):
             "Autoriser et ouvrir",
         ):
             return
-        if self.pending_restore is not None:
+        if self.pending_restore is not None or self.renderer_failed:
             self._reset_page()
         self.business_origins.add(candidate)
         self._apply_origins()
@@ -501,7 +534,7 @@ class SourcePanel(QWidget):
         self._show_association()
 
     def loading_changed(self, page: SourcePage, info: QWebEngineLoadingInfo) -> None:
-        if page is not self.page or info.url() == _BLANK:
+        if page is not self.page or self.renderer_failed or info.url() == _BLANK:
             return
         state = info.status()
         load = QWebEngineLoadingInfo.LoadStatus
