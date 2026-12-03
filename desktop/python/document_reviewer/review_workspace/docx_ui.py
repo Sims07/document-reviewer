@@ -1,6 +1,7 @@
 """Offline DOCX preview in a dedicated, network-denied profile."""
 
 from base64 import b64encode
+import logging
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -81,6 +82,8 @@ class PreviewResources(QWebEngineUrlSchemeHandler):
 class PreviewPage(QWebEnginePage):
     def __init__(self, profile: QWebEngineProfile, parent: QObject) -> None:
         super().__init__(profile, parent)
+        self.console_levels: set[QWebEnginePage.JavaScriptConsoleMessageLevel] = set()
+        self.renderProcessTerminated.connect(self.log_renderer_exit)
         self.newWindowRequested.connect(lambda request: None)
         self.permissionRequested.connect(lambda permission: permission.deny())
         self.certificateError.connect(lambda error: error.rejectCertificate())
@@ -103,6 +106,29 @@ class PreviewPage(QWebEnginePage):
         settings.setUnknownUrlSchemePolicy(
             QWebEngineSettings.UnknownUrlSchemePolicy.DisallowUnknownUrlSchemes
         )
+
+    def log_renderer_exit(
+        self, reason: QWebEnginePage.RenderProcessTerminationStatus, code: int
+    ) -> None:
+        logging.getLogger("document_reviewer.diagnostics").warning(
+            "preview_renderer_exit reason=%d code=%d", reason.value, code
+        )
+
+    def javaScriptConsoleMessage(
+        self,
+        level: QWebEnginePage.JavaScriptConsoleMessageLevel,
+        message: str,
+        lineNumber: int,
+        sourceID: str,
+    ) -> None:
+        if level in self.console_levels:
+            return
+        self.console_levels.add(level)
+        logger = logging.getLogger("document_reviewer.diagnostics")
+        if level == QWebEnginePage.JavaScriptConsoleMessageLevel.WarningMessageLevel:
+            logger.warning("preview_js_warning")
+        elif level == QWebEnginePage.JavaScriptConsoleMessageLevel.ErrorMessageLevel:
+            logger.error("preview_js_error")
 
     def acceptNavigationRequest(
         self, url: QUrl | str, navigation_type: QWebEnginePage.NavigationType, is_main_frame: bool
