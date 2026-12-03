@@ -10,7 +10,7 @@ Le nom du DAL utilise la largeur restante du tableau ; les autres colonnes sont 
 
 ### Barres compactes de relecture
 
-`CompactToolbar` affiche un titre, des boutons à symbole sur une seule ligne et le menu « ⋯ ». Les infobulles et les noms accessibles identifient chaque commande. Quand la largeur diminue, les actions passent dans le menu en conservant leur disponibilité et leur libellé. La préférence « Commandes dans les menus » utilise le même composant. Les états d’association et de chargement utilisent un texte accessible avec le statut visuel. Le champ d’adresse, les autorisations de sites et les actions métier moins fréquentes s’ouvrent à la demande. Les variantes sont exercées par les tests pytest-qt et la [recette Windows](../desktop/python/WINDOWS.md).
+`CompactToolbar` affiche un titre, des boutons à symbole ou libellé métier sur une seule ligne et le menu « ⋯ ». Les infobulles et les noms accessibles identifient chaque commande. Quand la largeur diminue, les actions passent dans le menu en conservant leur disponibilité et leur libellé. La préférence « Commandes dans les menus » utilise le même composant. Les états d’association et de chargement utilisent un texte accessible avec le statut visuel. Le champ d’adresse, les autorisations de sites et les actions métier moins fréquentes s’ouvrent à la demande. Les variantes sont exercées par les tests pytest-qt et la [recette Windows](../desktop/python/WINDOWS.md).
 
 ## Fondations
 Définir palette, typographie, spacing, rayons, élévation, focus, motion, états sémantiques, thème initial et direction visuelle selon le produit. Tokens CSS sémantiques centralisés (`--ds-*`), composants partagés : Button, Field, TextInput, TextArea, Select, Checkbox, Switch, Alert, Progress, Dialog selon besoin. Le métier compose et gère le layout, ne redéfinit pas les contrôles. Pas de couleur brute hors fondations (sauf données métier documentées). Aucun thème sombre automatique ou nouveau thème sans demande et ADR/lot adapté. Ne pas recopier la palette Atelier de Companion.
@@ -29,3 +29,7 @@ Objectif WCAG 2.2 AA pour les interfaces web ; contraste texte normal >= 4,5:1, 
 
 ## Storybook et régression
 Stories des composants et variantes significatives (actif, disabled, erreur, loading), vrais styles dans le même ordre de cascade que l'app. Données synthétiques, pas de réseau. Build Storybook en CI. Tests composants et E2E desktop/mobile des parcours critiques ; captures/trace sur échec. Captures seules = preuves, pas comparaison visuelle automatique ; si snapshots retenus, baselines versionnées, environnement stable et revue des changements. Un changement UI inclut les stories et tests concernés. Vérifier le rendu réel, pas seulement la présence de CSS.
+
+### Navigation métier du DAL
+
+L’en-tête distingue le document courant, sa campagne et la position dans le lot. Retour aux DAL, remarques et clôture ont des libellés ; les dispositions se choisissent directement. La disposition Lecture du DAL réserve davantage de largeur au document et conserve les vues existantes. Un référentiel sans adresse propose une action explicite pour ouvrir sa page. Le zoom du document est piloté par sa barre commune, sans commande Word dupliquée.

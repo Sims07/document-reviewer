@@ -12,6 +12,7 @@ from .workspace_preferences import WorkspacePreferences
 
 class ReviewArrangement(StrEnum):
     TRIPTYCH = "triptych"
+    DOCUMENT = "document"
     MEGAOPEX = "megaopex"
     CONFLUENCE = "confluence"
 
@@ -44,7 +45,11 @@ class ReviewLayout(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.horizontal)
         self.horizontal.splitterMoved.connect(
-            lambda: self._remember_ratio(self.horizontal, "horizontal")
+            lambda: self._remember_ratio(
+                self.horizontal,
+                "document-horizontal" if self.arrangement == ReviewArrangement.DOCUMENT
+                else "horizontal",
+            )
         )
         self.vertical.splitterMoved.connect(lambda: self._remember_ratio(self.vertical, "vertical"))
         self._apply()
@@ -82,7 +87,7 @@ class ReviewLayout(QWidget):
                 key == self.maximized
                 if self.maximized is not None
                 else key in ("document", self.arrangement)
-                or self.arrangement == ReviewArrangement.TRIPTYCH
+                or self.arrangement in (ReviewArrangement.TRIPTYCH, ReviewArrangement.DOCUMENT)
             )
             panel.setVisible(visible)
         self.vertical.setVisible(self.maximized != "document")
@@ -92,8 +97,11 @@ class ReviewLayout(QWidget):
     def _apply_sizes(self) -> None:
         if self.maximized is not None:
             return
-        self._set_ratio(self.horizontal, "horizontal", 450)
-        if self.arrangement == ReviewArrangement.TRIPTYCH:
+        if self.arrangement == ReviewArrangement.DOCUMENT:
+            self._set_ratio(self.horizontal, "document-horizontal", 680)
+        else:
+            self._set_ratio(self.horizontal, "horizontal", 450)
+        if self.arrangement in (ReviewArrangement.TRIPTYCH, ReviewArrangement.DOCUMENT):
             self._set_ratio(self.vertical, "vertical", 500)
 
     def _set_ratio(self, splitter_widget: QSplitter, key: str, default: int) -> None:

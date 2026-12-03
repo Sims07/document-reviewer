@@ -81,7 +81,7 @@ class DocumentPanel(QWidget):
         self.maximize_action = self.toolbar.command("Maximiser le document", toggle_maximize, "⤢")
         self.toolbar.command("Réduire le zoom du document", lambda: change_zoom(-10), "−")
         self.toolbar.command("Agrandir le zoom du document", lambda: change_zoom(10), "+")
-        self.toolbar.command("Réinitialiser le zoom du document", lambda: change_zoom(0), "1:1")
+        self.toolbar.command("Zoom par défaut du document", lambda: change_zoom(0), "Auto")
         self.word_export = self.toolbar.command(
             "Exporter en PDF avec Word Desktop (optionnel)", lambda: None
         )
