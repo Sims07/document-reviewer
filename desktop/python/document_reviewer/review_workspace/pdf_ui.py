@@ -56,6 +56,21 @@ class QtDocumentReader(QWidget):
             font.setPointSizeF(self.text_point_size * factor)
             self.text.setFont(font)
 
+    def reading_position(self) -> tuple[str, int] | None:
+        if self.page.isEnabled():
+            return "pdf", self.page.value()
+        if self.tabs.currentWidget() is self.text:
+            return "text", self.text.verticalScrollBar().value()
+        return None
+
+    def restore_reading_position(self, mode: str, value: int) -> None:
+        if mode == "pdf" and self.page.isEnabled() and 1 <= value <= self.page.maximum():
+            self.go_to_page(value)
+        elif mode == "text" and not self.page.isEnabled() and value >= 0:
+            self.tabs.setCurrentWidget(self.text)
+            scroll = self.text.verticalScrollBar()
+            scroll.setValue(min(value, scroll.maximum()))
+
     def sync_page(self, index: int) -> None:
         if self.page.isEnabled() and 0 <= index < self.pdf.pageCount():
             self.page.blockSignals(True)

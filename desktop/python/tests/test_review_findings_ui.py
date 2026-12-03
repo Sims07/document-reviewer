@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QDialog, QFileDialog, QInputDialog, QMessageBox
 from document_reviewer.review_campaign.api import CampaignId, DalId
 from document_reviewer.review_findings.adapters.excel_exporter import OpenpyxlReadingSheetWriter
 from document_reviewer.review_findings.adapters.sqlite_store import SQLiteFindingStore
+from document_reviewer.review_findings.api import PersistenceError
 from document_reviewer.review_findings.application import ReviewFindings
 from document_reviewer.review_findings.domain import (
     DocumentAnchor,
@@ -62,6 +63,17 @@ def test_campaign_shell_attaches_findings_panel_to_public_ids(findings_workspace
     assert workspace.findings_panel is not None
     assert workspace.findings_panel.campaign_id == CAMPAIGN
     assert workspace.findings_panel.dal_id == DAL
+    assert workspace.findings_action.text() == "Remarques (0)"
+
+
+def test_failed_dashboard_count_is_unavailable(findings_workspace, monkeypatch) -> None:
+    workspace = findings_workspace
+
+    def fail(_campaign_id, _dal_id):
+        raise PersistenceError("Synthetic storage failure")
+
+    monkeypatch.setattr(workspace.review_findings, "list_for_dal", fail)
+    assert workspace._count_findings(CAMPAIGN, DAL) is None
 
 
 def test_document_revision_fingerprint_changes_with_source_bytes(tmp_path: Path) -> None:
@@ -222,6 +234,8 @@ def test_add_edit_and_confirmed_delete_actions(qtbot, tmp_path: Path, monkeypatc
     )
     monkeypatch.setattr(FindingEditorDialog, "values", lambda _self: next(values))
 
+    counts: list[int] = []
+    panel.count_changed.connect(counts.append)
     panel.add_finding()
     created = store.list_for_dal(CAMPAIGN, DAL)[0]
     assert created.text == "Nouvelle remarque"
@@ -241,6 +255,7 @@ def test_add_edit_and_confirmed_delete_actions(qtbot, tmp_path: Path, monkeypatc
     )
     panel.delete_finding()
     assert store.list_for_dal(CAMPAIGN, DAL) == []
+    assert counts == [1, 1, 0]
 
 
 def test_profile_and_single_dal_export_actions(qtbot, tmp_path: Path, monkeypatch) -> None:
@@ -281,3 +296,78 @@ def test_profile_and_single_dal_export_actions(qtbot, tmp_path: Path, monkeypatc
     panel.export_fdl()
     assert destination.exists()
     assert "générée" in panel.status.text()
+
+
+def test_invalid_finding_stays_in_editor(qtbot) -> None:
+    dialog = FindingEditorDialog(None, revision_id=REVISION, anchor=None)
+    qtbot.addWidget(dialog)
+    dialog.reviewer.setText("Relecteur synthétique")
+    dialog.comment.setPlainText("Remarque à conserver")
+    dialog.page.setText("0")
+    dialog.accept()
+    assert dialog.result() != QDialog.DialogCode.Accepted
+    assert dialog.comment.toPlainText() == "Remarque à conserver"
+    assert dialog.validation_error.text()
+    dialog.page.setText("2")
+    dialog.accept()
+    assert dialog.result() == QDialog.DialogCode.Accepted
+
+
+def test_local_save_failure_keeps_finding_editor_and_draft(findings_workspace, monkeypatch) -> None:
+    workspace = findings_workspace
+    workspace.attach_review_findings(CAMPAIGN, DAL)
+    panel = workspace.findings_panel
+    panel.revision = lambda: REVISION
+    service = workspace.review_findings
+    create = service.create
+    attempts = 0
+
+    def fail_once(**kwargs):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise PersistenceError("Synthetic storage failure")
+        return create(**kwargs)
+
+    def edit(dialog):
+        if attempts == 0:
+            dialog.reviewer.setText("Relecteur synthétique")
+            dialog.comment.setPlainText("Remarque à conserver")
+        else:
+            assert dialog.validation_error.text() == "Enregistrement impossible. Réessayez."
+            assert dialog.comment.toPlainText() == "Remarque à conserver"
+        dialog.accept()
+        return dialog.result()
+
+    monkeypatch.setattr(service, "create", fail_once)
+    monkeypatch.setattr(FindingEditorDialog, "exec", edit)
+    panel.add_finding()
+
+    assert attempts == 2
+    assert [finding.text for finding in service.list_for_dal(CAMPAIGN, DAL)] == [
+        "Remarque à conserver"
+    ]
+
+
+def test_reading_position_restores_only_matching_revision(findings_workspace) -> None:
+    workspace = findings_workspace
+    item_id = UUID(int=1)
+    from document_reviewer.review_workspace.api import DocumentSelection
+
+    workspace.current_id = item_id
+    workspace.current_selection = DocumentSelection(item_id, REVISION, "DAL synthétique", "1")
+    workspace.stack.setCurrentIndex(1)
+    workspace.show()
+    workspace.reader.show_text("\n".join(f"Ligne {i}" for i in range(200)), REVISION)
+    scroll = workspace.reader.text.verticalScrollBar()
+    scroll.setValue(30)
+    assert scroll.value() == 30
+    workspace._save_reading_position()
+    scroll.setValue(0)
+    workspace._restore_reading_position()
+    assert scroll.value() == 30
+    workspace.reader.restore_reading_position("text", 9_999_999_999)
+    assert scroll.value() == scroll.maximum()
+    different = DocumentRevisionId(UUID(int=2))
+    workspace.reader.show_text("Nouvelle révision", different)
+    assert workspace._reading_key() is None

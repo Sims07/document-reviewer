@@ -158,7 +158,14 @@ class CompactToolbar(QWidget):
         self._secondary: list[QAction] = []
         self.compact = False
 
-    def command(self, label: str, callback: Callable[[], None], symbol: str = "") -> QAction:
+    def command(
+        self,
+        label: str,
+        callback: Callable[[], None],
+        symbol: str = "",
+        *,
+        follow_label: bool = False,
+    ) -> QAction:
         action = QAction(label, self)
         action.triggered.connect(lambda: callback())
         if symbol:
@@ -170,7 +177,7 @@ class CompactToolbar(QWidget):
             self._actions.append((action, button))
 
             def update_button() -> None:
-                button.setText(symbol)
+                button.setText(action.text() if follow_label else symbol)
                 button.setToolTip(action.text())
                 button.setAccessibleName(action.text())
 

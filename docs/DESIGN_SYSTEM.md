@@ -33,3 +33,7 @@ Stories des composants et variantes significatives (actif, disabled, erreur, loa
 ### Navigation métier du DAL
 
 L’en-tête distingue le document courant, sa campagne et la position dans le lot. Retour aux DAL, remarques et clôture ont des libellés ; les dispositions se choisissent directement. La disposition Lecture du DAL réserve davantage de largeur au document et conserve les vues existantes. Un référentiel sans adresse propose une action explicite pour ouvrir sa page. Le zoom du document est piloté par sa barre commune, sans commande Word dupliquée.
+
+### Remarques et reprise
+
+Le compteur des remarques provient du service métier, sans jointure SQLite inter-contexte. Le panneau présente l’ajout au premier plan, conserve son ouverture lors d’un changement de DAL et permet de corriger une erreur de saisie sans perdre le texte. Les remarques validées sont enregistrées immédiatement ; les brouillons non validés ne sont pas persistés. La position PDF (page) ou Texte (défilement) est mémorisée par DAL et révision dans les préférences locales. Le défilement de l’aperçu Word isolé n’est pas repris : la sandbox reste inchangée.

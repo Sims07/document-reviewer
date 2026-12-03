@@ -25,7 +25,7 @@ def test_campaign_dashboard_search_filter_and_open_keyboard(qtbot, tmp_path: Pat
     source = synthetic_docx(tmp_path / "DAL-alphabet.docx")
     item = service.import_documents(campaign.campaign_id, [source], "v3")[0]
 
-    home = CampaignHome(service)
+    home = CampaignHome(service, lambda campaign_id, dal_id: 3)
     qtbot.addWidget(home)
     home.resize(1440, 800)
     home.show()
@@ -34,6 +34,7 @@ def test_campaign_dashboard_search_filter_and_open_keyboard(qtbot, tmp_path: Pat
     assert "1 DAL" in home.stats.text()
     assert home.progress.value() == 0
     assert home.table.item(0, 2).text() == "Disponible"
+    assert home.table.item(0, 6).text() == "3"
     assert home.open_button.isEnabled() is False
     assert home.table.horizontalHeader().sectionResizeMode(0) == QHeaderView.ResizeMode.Stretch
     # The Windows runner may constrain the top-level window to a smaller desktop.

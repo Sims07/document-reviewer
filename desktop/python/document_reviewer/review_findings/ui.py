@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..design_system import heading, status
+from ..design_system import heading, primary_button, status
 from ..review_campaign.api import CampaignId, DalId
 from ..review_workspace.api import DocumentRevisionId
 from .application import (
@@ -38,7 +38,7 @@ from .domain import (
     ReviewFinding,
     export_order,
 )
-from .ports import ExportWriter, ReviewFindingService
+from .ports import ExportWriter, PersistenceError, ReviewFindingService
 
 
 class FindingEditorDialog(QDialog):
@@ -97,9 +97,23 @@ class FindingEditorDialog(QDialog):
         )
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
+        self.validation_error = QLabel()
+        self.validation_error.setWordWrap(True)
         layout = QVBoxLayout(self)
         layout.addLayout(form)
+        layout.addWidget(self.validation_error)
         layout.addWidget(buttons)
+        self.comment.setFocus()
+
+    def accept(self) -> None:
+        try:
+            text, _, _, _, reviewer = self.values()
+            if not text.strip() or not reviewer:
+                raise ValueError("Renseignez le relecteur et le texte de la remarque.")
+        except ValueError as error:
+            status(self.validation_error, str(error), "error")
+            return
+        super().accept()
 
     def values(self) -> tuple[str, FindingPriority | None, str | None, DocumentAnchor | None, str]:
         raw_page = self.page.text().strip()
@@ -138,6 +152,8 @@ class FindingEditorDialog(QDialog):
 
 
 class ReviewFindingsPanel(QWidget):
+    count_changed = Signal(int)
+
     def __init__(
         self,
         service: ReviewFindingService,
@@ -178,11 +194,12 @@ class ReviewFindingsPanel(QWidget):
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.status = QLabel()
-        self.add_button = QPushButton("Ajouter une remarque")
+        self.add_button = primary_button("Ajouter une remarque")
         self.edit_button = QPushButton("Modifier")
         self.delete_button = QPushButton("Supprimer")
         self.navigate_button = QPushButton("Retrouver le passage")
-        self.reassociate_button = QPushButton("Réassocier au passage sélectionné")
+        self.reassociate_button = QPushButton("Réassocier le passage")
+        self.reassociate_button.setToolTip("Réassocier au passage sélectionné")
         self.export_button = QPushButton("Exporter la FDL…")
         self.profile_button = QPushButton("Relecteur…")
         self.bo_fo = QLineEdit()
@@ -192,29 +209,27 @@ class ReviewFindingsPanel(QWidget):
         filters = QHBoxLayout()
         filters.addWidget(self.search, 1)
         filters.addWidget(self.priority_filter)
-        actions = QHBoxLayout()
-        for button in (
-            self.add_button,
-            self.edit_button,
-            self.delete_button,
-            self.navigate_button,
-            self.reassociate_button,
-            self.profile_button,
-            self.export_button,
-        ):
-            actions.addWidget(button)
-        metadata = QHBoxLayout()
-        metadata.addWidget(QLabel("BO / FO"))
-        metadata.addWidget(self.bo_fo)
-        metadata.addWidget(QLabel("Version du DAL"))
-        metadata.addWidget(self.version)
+        editing = QHBoxLayout()
+        editing.addWidget(self.edit_button)
+        editing.addWidget(self.delete_button)
+        export = QHBoxLayout()
+        export.addWidget(self.profile_button)
+        export.addWidget(self.export_button)
+        metadata = QFormLayout()
+        metadata.addRow("BO / FO", self.bo_fo)
+        metadata.addRow("Version du DAL", self.version)
         layout = QVBoxLayout(self)
         layout.addWidget(self.heading)
+        layout.addWidget(self.add_button)
         layout.addLayout(filters)
-        layout.addLayout(metadata)
         layout.addWidget(self.table, 1)
+        layout.addLayout(editing)
+        layout.addWidget(self.navigate_button)
+        layout.addWidget(self.reassociate_button)
+        layout.addLayout(metadata)
+        layout.addLayout(export)
+        self.status.setWordWrap(True)
         layout.addWidget(self.status)
-        layout.addLayout(actions)
         self.add_button.clicked.connect(self.add_finding)
         self.edit_button.clicked.connect(self.edit_finding)
         self.delete_button.clicked.connect(self.delete_finding)
@@ -231,6 +246,7 @@ class ReviewFindingsPanel(QWidget):
         self.findings = self.service.list_for_dal(self.campaign_id, self.dal_id)
         self.heading.setText(f"Remarques ({len(self.findings)})")
         self.refresh_table()
+        self.count_changed.emit(len(self.findings))
 
     def refresh_action_state(self) -> None:
         self._sync_actions()
@@ -288,6 +304,7 @@ class ReviewFindingsPanel(QWidget):
             for column, value in enumerate(cells):
                 item = QTableWidgetItem(value)
                 item.setData(Qt.ItemDataRole.UserRole, finding.id)
+                item.setToolTip(value)
                 self.table.setItem(row_index, column, item)
         self._sync_actions()
 
@@ -302,24 +319,27 @@ class ReviewFindingsPanel(QWidget):
             anchor=self.selected_anchor(),
         )
         dialog.reviewer.setText(self.service.get_reviewer_profile())
-        if dialog.exec() != QDialog.DialogCode.Accepted:
-            return
-        try:
-            text, priority, jira, anchor, reviewer = dialog.values()
-            self.service.create(
-                campaign_id=self.campaign_id,
-                dal_id=self.dal_id,
-                revision_id=revision,
-                text=text,
-                priority=priority,
-                jira_reference=jira,
-                anchor=anchor,
-                reviewer_name=reviewer,
-            )
-            self.refresh()
-            status(self.status, "Remarque enregistrée localement.", "success")
-        except (ValueError, OSError) as error:
-            status(self.status, str(error), "error")
+        while dialog.exec() == QDialog.DialogCode.Accepted:
+            try:
+                text, priority, jira, anchor, reviewer = dialog.values()
+                self.service.create(
+                    campaign_id=self.campaign_id,
+                    dal_id=self.dal_id,
+                    revision_id=revision,
+                    text=text,
+                    priority=priority,
+                    jira_reference=jira,
+                    anchor=anchor,
+                    reviewer_name=reviewer,
+                )
+            except PersistenceError:
+                status(dialog.validation_error, "Enregistrement impossible. Réessayez.", "error")
+            except (ValueError, OSError) as error:
+                status(dialog.validation_error, str(error), "error")
+            else:
+                self.refresh()
+                status(self.status, "Remarque enregistrée localement.", "success")
+                return
 
     def edit_finding(self) -> None:
         finding = self._selected_finding()
@@ -347,25 +367,28 @@ class ReviewFindingsPanel(QWidget):
                 str(selected.page_number) if selected and selected.page_number else ""
             )
             dialog.paragraph.setText(selected.paragraph if selected and selected.paragraph else "")
-        if dialog.exec() != QDialog.DialogCode.Accepted:
-            return
-        try:
-            text, priority, jira, anchor, reviewer = dialog.values()
-            self.service.update(
-                self.campaign_id,
-                self.dal_id,
-                finding.id,
-                text=text,
-                priority=priority,
-                jira_reference=jira,
-                anchor=anchor,
-                reviewer_name=reviewer,
-                revision_id=revision,
-            )
-            self.refresh()
-            status(self.status, "Remarque mise à jour localement.", "success")
-        except (ValueError, OSError, FindingNotFoundError) as error:
-            status(self.status, str(error), "error")
+        while dialog.exec() == QDialog.DialogCode.Accepted:
+            try:
+                text, priority, jira, anchor, reviewer = dialog.values()
+                self.service.update(
+                    self.campaign_id,
+                    self.dal_id,
+                    finding.id,
+                    text=text,
+                    priority=priority,
+                    jira_reference=jira,
+                    anchor=anchor,
+                    reviewer_name=reviewer,
+                    revision_id=revision,
+                )
+            except PersistenceError:
+                status(dialog.validation_error, "Enregistrement impossible. Réessayez.", "error")
+            except (ValueError, OSError, FindingNotFoundError) as error:
+                status(dialog.validation_error, str(error), "error")
+            else:
+                self.refresh()
+                status(self.status, "Remarque mise à jour localement.", "success")
+                return
 
     def delete_finding(self) -> None:
         finding = self._selected_finding()
