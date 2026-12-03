@@ -5,6 +5,10 @@ from dataclasses import dataclass
 UPDATE_EXIT = 42
 
 
+class UpdateCheckError(RuntimeError):
+    """A fixed diagnostic safe to display without exposing network details."""
+
+
 @dataclass(frozen=True)
 class Release:
     build: int
@@ -12,3 +16,4 @@ class Release:
     url: str
     digest: str
     size: int
+    notes: str = ""

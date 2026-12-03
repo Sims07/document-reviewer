@@ -25,6 +25,12 @@ Ready : objectif, critères vérifiables, non-objectifs, données et dépendance
 Le workflow Python desktop publie sur les pushes main réussis une release stable
 `desktop-build-<run_number>` avec le ZIP déjà testé. Les PR ne publient rien.
 Le numéro de build monotone distingue les livraisons même lorsque la version produit
-reste identique. Le téléchargement est vérifié avec le digest SHA-256 du service
+reste identique. Pour chaque évolution visible du desktop, incrémenter la version
+dans `desktop/python/pyproject.toml` et rédiger les nouveautés dans
+`desktop/python/releases/<version>.md`. Rédiger ces notes en français et en texte
+lisible dans l’application. Le workflow les publie sur GitHub sous le titre qui
+combine la version et le numéro de build. À défaut de fichier, GitHub génère
+les notes à partir des changements du dépôt.
+Le téléchargement est vérifié avec le digest SHA-256 du service
 GitHub Releases ; ce digest ne constitue pas une signature indépendante du compte de
 publication. Voir [ADR mise à jour](adr/0010-desktop-updates.md).

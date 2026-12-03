@@ -14,7 +14,7 @@ from .design_system import install
 from .review_findings.adapters.sqlite_store import SQLiteFindingStore, default_database_path
 from .review_findings.application import ReviewFindings
 from .shell import Workspace
-from .updates.adapters import check_release, read_build, stage_release
+from .updates.adapters import check_release, read_build_metadata, stage_release
 from .updates.ui import UpdatePanel
 
 
@@ -44,7 +44,7 @@ def main() -> int:
         window.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         root = os.environ.get("DR_INSTALL_ROOT")
         if root and not options.smoke:
-            build = read_build(Path(__file__).resolve().parents[1])
+            build, version = read_build_metadata(Path(__file__).resolve().parents[1])
             panel = UpdatePanel(
                 app,
                 window,
@@ -52,6 +52,7 @@ def main() -> int:
                 lambda: check_release(build),
                 lambda release, cancel: stage_release(Path(root), release, cancel),
                 os.environ.get("DR_UPDATE_RESULT", ""),
+                version=version,
             )
             window.statusBar().addPermanentWidget(panel)
         window.show()

@@ -7,22 +7,25 @@ import shutil
 import stat
 from http.client import HTTPMessage
 from pathlib import Path, PurePosixPath
+from ssl import SSLError
 from tempfile import TemporaryDirectory
 from threading import Event
 from time import monotonic
 from typing import IO
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from zipfile import ZipFile
 
-from .api import Release
+from .api import Release, UpdateCheckError
 
 REPOSITORY = "Sims07/document-reviewer"
 FEED = f"https://api.github.com/repos/{REPOSITORY}/releases/latest"
 MAX_ARCHIVE = 100 * 1024 * 1024
 MAX_EXTRACTED = 200 * 1024 * 1024
 HOSTS = {"api.github.com", "github.com", "release-assets.githubusercontent.com"}
-ASSET = re.compile(r"document-reviewer-python-([0-9]+\.[0-9]+\.[0-9]+)\.zip")
+VERSION = r"[0-9]+\.[0-9]+\.[0-9]+"
+ASSET = re.compile(rf"document-reviewer-python-({VERSION})\.zip")
 TAG = re.compile(r"desktop-build-([1-9][0-9]{0,9})")
 
 
@@ -52,12 +55,19 @@ class ReleaseRedirect(HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def read_build(package: Path) -> int:
+def read_build_metadata(package: Path) -> tuple[int, str]:
     data = json.loads((package / "build.json").read_text(encoding="utf-8"))
     value = data["build"]
     if type(value) is not int or value < 0:
         raise ValueError("Numéro de build invalide")
-    return int(value)
+    version = data.get("version")
+    if not isinstance(version, str) or not re.fullmatch(VERSION, version):
+        version = ""
+    return int(value), version
+
+
+def read_build(package: Path) -> int:
+    return read_build_metadata(package)[0]
 
 
 def parse_release(data: object, current: int) -> Release | None:
@@ -92,17 +102,52 @@ def parse_release(data: object, current: int) -> Release | None:
         or asset.get("browser_download_url") != url
     ):
         raise ValueError("Intégrité de la publication non vérifiable")
-    return Release(build, version, url, digest.removeprefix("sha256:"), size)
+    notes = data.get("body")
+    return Release(
+        build,
+        version,
+        url,
+        digest.removeprefix("sha256:"),
+        size,
+        notes.strip()[:12000] if isinstance(notes, str) else "",
+    )
 
 
 def check_release(current: int) -> Release | None:
     opener = build_opener(ReleaseRedirect())
     request = Request(FEED, headers={"Accept": "application/vnd.github+json"})
-    with opener.open(request, timeout=15) as response:
-        payload = response.read(1024 * 1024 + 1)
-    if len(payload) > 1024 * 1024:
-        raise ValueError("Publication trop volumineuse")
-    return parse_release(json.loads(payload), current)
+    try:
+        with opener.open(request, timeout=15) as response:
+            payload = response.read(1024 * 1024 + 1)
+        if len(payload) > 1024 * 1024:
+            raise ValueError("Publication trop volumineuse")
+        return parse_release(json.loads(payload), current)
+    except HTTPError as error:
+        if error.code == 429 or (
+            error.code == 403 and error.headers.get("X-RateLimit-Remaining") == "0"
+        ):
+            message = "Limite de requêtes GitHub atteinte. Réessayez plus tard."
+        elif error.code in (401, 403, 407):
+            message = "Accès à GitHub refusé."
+        elif error.code == 404:
+            message = "Aucune publication accessible sur GitHub."
+        else:
+            message = f"GitHub a renvoyé une erreur HTTP {error.code}."
+        raise UpdateCheckError(message) from error
+    except URLError as error:
+        if isinstance(error.reason, SSLError):
+            raise UpdateCheckError("Connexion sécurisée à GitHub impossible.") from error
+        if isinstance(error.reason, TimeoutError):
+            raise UpdateCheckError("GitHub ne répond pas dans le délai prévu.") from error
+        raise UpdateCheckError("Connexion à GitHub impossible.") from error
+    except TimeoutError as error:
+        raise UpdateCheckError("GitHub ne répond pas dans le délai prévu.") from error
+    except SSLError as error:
+        raise UpdateCheckError("Connexion sécurisée à GitHub impossible.") from error
+    except OSError as error:
+        raise UpdateCheckError("Connexion à GitHub interrompue.") from error
+    except ValueError as error:
+        raise UpdateCheckError("Publication GitHub invalide ou incomplète.") from error
 
 
 def extract_verified(archive_path: Path, target: Path, release: Release, cancel: Event) -> None:

@@ -6,6 +6,9 @@ Le ZIP portable et Python 3.11 restent la distribution. Les releases publiques v
 sur main fournissent un numéro de build monotone et le digest SHA-256 de leur unique ZIP.
 Le module technique updates est distinct des contextes métier. Le shell affiche l'état
 de recherche, téléchargement, annulation et réessai via le Design System.
+La barre d’état affiche la version du ZIP actif et le numéro de build. Les notes de
+la version proposée s’affichent en texte brut avant confirmation du téléchargement.
+Les échecs de recherche affichent un diagnostic prédéfini sans détail réseau brut.
 
 Le lanceur initial reste stable et possède le contrat build.json, .pending-update et
 .active-build. Il empêche les instances concurrentes de la même installation, conserve

@@ -141,6 +141,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: document-reviewer-python
@@ -151,10 +154,22 @@ jobs:
         run: |
           set -euo pipefail
           tag="desktop-build-${GITHUB_RUN_NUMBER}"
+          archives=(dist/document-reviewer-python-*.zip)
+          if [[ ${#archives[@]} -ne 1 || ! -f "${archives[0]}" ]]; then
+            echo "Expected exactly one validated desktop archive."
+            exit 1
+          fi
+          version="${archives[0]#dist/document-reviewer-python-}"
+          version="${version%.zip}"
+          notes="desktop/python/releases/${version}.md"
+          notes_args=(--generate-notes)
+          if [[ -s "$notes" ]]; then
+            notes_args=(--notes-file "$notes")
+          fi
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release already exists; refusing to replace its asset."
             exit 1
           fi
-          gh release create "$tag" dist/*.zip --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" --title "Document Reviewer · build ${GITHUB_RUN_NUMBER}" \
-            --notes "Windows package validated by Python desktop CI." --latest
+          gh release create "$tag" "${archives[0]}" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "Document Reviewer ${version} · build ${GITHUB_RUN_NUMBER}" \
+            "${notes_args[@]}" --latest
