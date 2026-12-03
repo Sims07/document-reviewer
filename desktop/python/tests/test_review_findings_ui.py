@@ -300,3 +300,25 @@ def test_invalid_finding_stays_in_editor(qtbot) -> None:
     dialog.page.setText("2")
     dialog.accept()
     assert dialog.result() == QDialog.DialogCode.Accepted
+
+
+def test_reading_position_restores_only_matching_revision(findings_workspace) -> None:
+    workspace = findings_workspace
+    item_id = UUID(int=1)
+    from document_reviewer.review_workspace.api import DocumentSelection
+
+    workspace.current_id = item_id
+    workspace.current_selection = DocumentSelection(item_id, REVISION, "DAL synthétique", "1")
+    workspace.stack.setCurrentIndex(1)
+    workspace.show()
+    workspace.reader.show_text("\n".join(f"Ligne {i}" for i in range(200)), REVISION)
+    scroll = workspace.reader.text.verticalScrollBar()
+    scroll.setValue(30)
+    assert scroll.value() == 30
+    workspace._save_reading_position()
+    scroll.setValue(0)
+    workspace._restore_reading_position()
+    assert scroll.value() == 30
+    different = DocumentRevisionId(UUID(int=2))
+    workspace.reader.show_text("Nouvelle révision", different)
+    assert workspace._reading_key() is None

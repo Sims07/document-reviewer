@@ -138,7 +138,9 @@ class Workspace(QMainWindow):
         self.toolbar = CompactToolbar("Navigation", "Actions de relecture")
         self.navigation_label = heading("Aucun DAL sélectionné")
         self.navigation_label.setTextFormat(Qt.TextFormat.PlainText)
-        self.navigation_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.navigation_label.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
+        )
         self.back_button = self.toolbar.command("Tableau de bord", self.show_home, "Retour aux DAL")
         self.findings_action = self.toolbar.command(
             "Remarques", self.toggle_findings, "Remarques", follow_label=True
