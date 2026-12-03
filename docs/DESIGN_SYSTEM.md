@@ -2,7 +2,7 @@
 
 ## Qt Widgets
 
-Le module `design_system.py` installe le thème clair Fusion et les styles partagés (boutons, champs, statuts textuels, tableaux, progression et séparateurs). Les dialogues de fichiers sont natifs. Les panneaux composent ces primitives et les vues Qt PDF/WebEngine. Le clavier permet de saisir les URL, ouvrir un document, choisir une page, sélectionner le texte et ajuster les séparateurs. L’état d’ouverture de fichier est visible et bloque un second chargement. Les composants sont validés par pytest-qt et la recette Windows. Le contrat web ci-dessous est conservé pour le prototype.
+Le module `design_system.py` installe le thème clair Fusion et les styles partagés (boutons, champs, statuts textuels, tableaux, progression et séparateurs). Les dialogues de fichiers sont natifs. Les panneaux composent ces primitives et les vues Qt PDF/WebEngine. Le clavier permet de saisir les URL, ouvrir un document, choisir une page, sélectionner le texte et ajuster les séparateurs. L’état d’ouverture de fichier est visible et bloque un second chargement. L’étoile et le menu « ⋯ » donnent accès à l’association, au remplacement, au retour et à la suppression. Le statut textuel reste visible et distingue une autre page consultée d’un échec de restauration. Les composants sont validés par pytest-qt et la recette Windows. Le contrat web ci-dessous est conservé pour le prototype.
 
 ### Barres compactes de relecture
 

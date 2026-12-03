@@ -55,6 +55,8 @@ class DocumentJob(QThread):
 
 
 class DocumentPanel(QWidget):
+    idle = Signal()
+
     def __init__(
         self,
         converter: WordConverter,
@@ -126,6 +128,8 @@ class DocumentPanel(QWidget):
         enabled = self.job is None and not self.preview_pending
         self.open_button.setEnabled(enabled)
         self.word_export.setEnabled(enabled)
+        if enabled:
+            self.idle.emit()
 
     def show_error(self, message: str) -> None:
         self.reader.clear()

@@ -1,7 +1,7 @@
 from collections.abc import Callable
 from uuid import UUID
 
-from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtCore import Qt, QUrl
 from PySide6.QtWebEngineCore import QWebEngineLoadingInfo
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import (
@@ -19,8 +19,18 @@ from PySide6.QtWidgets import (
 )
 
 from ..design_system import CompactToolbar, status
-from .navigation import origin, origin_address, stable_reference
-from .source_access_ui import SourceAccessDialog, https_url, site_address
+from .browser import SourcePage
+from .navigation import origin, origin_address, requires_reference_confirmation, stable_reference
+from .ports import ReferenceCatalog, ReferenceStorageError
+from .source_access_ui import SourceAccessDialog, https_url
+
+_BLANK = QUrl("about:blank")
+_YES = QMessageBox.StandardButton.Yes
+_NO = QMessageBox.StandardButton.No
+
+
+def _encoded(url: QUrl) -> str:
+    return bytes(url.toEncoded().data()).decode("ascii")
 
 
 class SourcePanel(QWidget):
@@ -29,40 +39,38 @@ class SourcePanel(QWidget):
         name: str,
         kind: str,
         view: QWebEngineView,
-        configure: Callable[[set[tuple[str, int]]], None],
-        save_reference: Callable[[str, UUID, str, str], None],
-        remove_reference: Callable[[str, UUID], None],
-        saved_access: str,
-        save_access: Callable[[str], bool],
+        page: SourcePage,
+        catalog: ReferenceCatalog,
+        saved_access: tuple[tuple[str, int] | None, set[tuple[str, int]]],
+        save_origins: Callable[[set[tuple[str, int]], tuple[str, int] | None], None],
         save_zoom: Callable[[int], None],
         toggle_maximize: Callable[[], None],
     ) -> None:
         super().__init__()
         self.source_name = name
         self.view = view
-        self.configure = configure
+        self.page = page
         self.kind = kind
-        self.save_reference = save_reference
-        self.remove_reference = remove_reference
-        self.save_access = save_access
-        self.save_zoom = save_zoom
+        self.catalog = catalog
+        self.save_origins = save_origins
         self.item_id: UUID | None = None
-        self.associated = False
-        self.blocked = False
+        self.reference: str | None = None
+        self.business_origins: set[tuple[str, int]] = set()
+        self.primary_origin, self.extra_origins = saved_access
+        self.save_zoom = save_zoom
         self.blocked_sites: set[str] = set()
-        self.session_sites: set[tuple[str, int]] = set()
-        primary, _, others = saved_access.partition("\n")
-        self.primary = self._stored_site(primary)
-        self.additional = {
-            site for entry in others.splitlines() if (site := self._stored_site(entry))
-        }
-        self._apply_access()
+        self._apply_origins()
+        self.pending_restore: QUrl | None = None
+        self.restore_error: str | None = None
+        self.page_ready = False
+        self.blocked = False
+        self.saving = False
 
         self.toolbar = CompactToolbar(name, f"Autres actions {name}")
         self.toolbar.command("Afficher ou modifier l’adresse", self.address_dialog_open, "URL")
         self.maximize_action = self.toolbar.command("Maximiser le panneau", toggle_maximize, "⤢")
-        back = self.toolbar.command("Page précédente", view.back, "←")
-        forward = self.toolbar.command("Page suivante", view.forward, "→")
+        self.back = self.toolbar.command("Page précédente", view.back, "←")
+        self.forward = self.toolbar.command("Page suivante", view.forward, "→")
         self.toolbar.command("Actualiser la page", view.reload, "↻")
         self.associate = self.toolbar.command(
             "Associer cette page au DAL", self.associate_current_page, "☆"
@@ -71,6 +79,9 @@ class SourcePanel(QWidget):
         self.toolbar.command("Agrandir le zoom", lambda: self.zoom(0.1), "+")
         self.toolbar.command("Réinitialiser le zoom", lambda: self.set_zoom(100), "1:1")
         self.toolbar.command("Copier l’adresse courante", self.copy_address)
+        self.return_to_reference = self.toolbar.command(
+            "Revenir à la page associée", self.retry_restore
+        )
         self.remove_association = self.toolbar.command(
             "Supprimer l’association", self.delete_association
         )
@@ -80,21 +91,15 @@ class SourcePanel(QWidget):
         )
         self.review_blocked.setVisible(False)
 
-        self.message = QLabel()
+        self.message = QLabel("Aucun DAL sélectionné.")
         self.message.setTextFormat(Qt.TextFormat.PlainText)
         self.message.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        self.message.hide()
-        self.message_timer = QTimer(self)
-        self.message_timer.setSingleShot(True)
-        self.message_timer.timeout.connect(self.message.hide)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(3, 3, 3, 3)
         layout.setSpacing(3)
         layout.addWidget(self.toolbar)
         layout.addWidget(self.message)
         layout.addWidget(view, 1)
-        self._association_changed(False)
-
         self.address_dialog = QDialog(self)
         self.address_dialog.setWindowTitle(f"Adresse · {name}")
         self.address_dialog.resize(560, 120)
@@ -120,67 +125,127 @@ class SourcePanel(QWidget):
         copy.clicked.connect(self.copy_address)
         close.clicked.connect(self.address_dialog.reject)
 
-        def update_history() -> None:
-            back.setEnabled(view.history().canGoBack())
-            forward.setEnabled(view.history().canGoForward())
+        page.policy.origin_blocked.connect(
+            self.report_blocked_site, Qt.ConnectionType.QueuedConnection
+        )
+        self._connect_page(page)
+        self._update_actions()
 
-        def update_address(url: QUrl) -> None:
-            if not self.address_dialog.isVisible():
-                self.address.setText(
-                    "" if url.toString() == "about:blank" else url.toDisplayString()
-                )
-            update_history()
+    def _connect_page(self, page: SourcePage) -> None:
+        page.urlChanged.connect(lambda url: self._url_changed(page, url))
+        page.loadingChanged.connect(lambda info: self.loading_changed(page, info))
+        page.blocked.connect(lambda: self.navigation_blocked(page))
+        page.origin_blocked.connect(
+            lambda address: self.report_blocked_site(address) if page is self.page else None
+        )
 
-        update_history()
-        view.urlChanged.connect(update_address)
-        view.loadFinished.connect(update_history)
-        view.page().loadingChanged.connect(self.loading_changed)
+    def _reset_page(self) -> None:
+        # Keep the source profile (including SSO session), isolate the document's
+        # history and reject callbacks still queued for the retired page.
+        retired = self.page
+        self.page = retired.fresh_page(self.view)
+        self.page_ready = False
+        self.blocked = False
+        self.pending_restore = None
+        self.restore_error = None
+        self.view.stop()
+        zoom = self.view.zoomFactor()
+        self.view.setPage(self.page)
+        self.view.setZoomFactor(zoom)
+        retired.deleteLater()
+        self._connect_page(self.page)
+        self.address.clear()
 
-    @staticmethod
-    def _stored_site(value: str) -> str:
-        try:
-            return site_address(value)
-        except ValueError:
-            return ""
+    def _update_actions(self) -> None:
+        self.back.setEnabled(self.view.history().canGoBack())
+        self.forward.setEnabled(self.view.history().canGoForward())
+        current = self.page.url()
+        matches = self.reference is not None and current == QUrl(self.reference)
+        self.associate.setText(
+            "Remplacer la référence par cette page"
+            if self.reference
+            else "Associer cette page au DAL"
+        )
+        self.associate.setEnabled(
+            self.item_id is not None and self.page_ready and not matches and not self.saving
+        )
+        self.return_to_reference.setEnabled(self.reference is not None and not self.saving)
+        self.remove_association.setEnabled(self.reference is not None and not self.saving)
+        association = "Référence enregistrée" if self.reference else "Aucune référence associée"
+        self.toolbar.title.setText(f"{self.source_name} ✓" if self.reference else self.source_name)
+        self.toolbar.title.setAccessibleName(f"{self.source_name} · {association}")
+        self.toolbar.title.setToolTip(association)
 
-    def _apply_access(self) -> None:
-        sites = self.additional | ({self.primary} if self.primary else set())
-        self.configure(self.session_sites | {origin(site) for site in sites})
+    def _show_association(self) -> None:
+        self._update_actions()
+        if self.blocked_sites:
+            status(self.message, "Site bloqué · Menu ⋯ pour examiner l’adresse.", "error")
+        elif self.item_id is None:
+            status(self.message, "Aucun DAL sélectionné.")
+        elif self.pending_restore is not None:
+            status(self.message, "Restauration en cours…")
+        elif self.restore_error:
+            status(self.message, f"Restauration impossible. {self.restore_error}", "error")
+        elif self.reference is None:
+            status(self.message, "Non associé")
+        elif self.page_ready and self.page.url() == QUrl(self.reference):
+            status(self.message, "Associé", "success")
+        else:
+            status(self.message, "Page différente · référence enregistrée")
+
+    def _url_changed(self, page: SourcePage, url: QUrl) -> None:
+        if page is not self.page:
+            return
+        if not self.address_dialog.isVisible():
+            self.address.setText("" if url == _BLANK else url.toDisplayString())
+        self._show_association()
+
+    def _apply_origins(self) -> None:
+        principal = {self.primary_origin} if self.primary_origin is not None else set()
+        self.page.policy.replace(self.business_origins | principal | self.extra_origins)
 
     def _update_access(self, primary: str, additional: set[str]) -> bool:
-        if not self.save_access("\n".join((primary, *sorted(additional)))):
+        main = origin(primary) if primary else None
+        extras = {origin(site) for site in additional}
+        try:
+            self.save_origins(extras, main)
+        except ReferenceStorageError:
             return False
-        self.primary = primary
-        self.additional = additional
-        self._apply_access()
+        self.primary_origin = main
+        self.extra_origins = extras
+        self._apply_origins()
         self.blocked_sites.difference_update(additional | {primary})
         self.review_blocked.setVisible(bool(self.blocked_sites))
         return True
 
     def edit_access(self) -> None:
         dialog = SourceAccessDialog(
-            self.source_name, self.primary, self.additional, self._update_access, self
+            self.source_name,
+            origin_address(self.primary_origin) if self.primary_origin else "",
+            {origin_address(site) for site in self.extra_origins},
+            self._update_access,
+            self,
         )
         if dialog.exec() == QDialog.DialogCode.Accepted:
-            self._notice(
-                "Autorisations enregistrées. Actualisez la page pour réessayer.", "success"
+            status(
+                self.message, "Autorisations enregistrées. Actualisez pour réessayer.", "success"
             )
 
     def address_dialog_open(self) -> None:
-        current = self.view.url()
+        current = self.page.url()
         if current.scheme() == "https":
-            self.address.setText(current.toDisplayString())
-        elif not self.address.text() and self.primary:
-            self.address.setText(self.primary)
+            self.address.setText(_encoded(current))
+        elif not self.address.text() and self.primary_origin:
+            self.address.setText(origin_address(self.primary_origin))
         self.address_error.clear()
         self.address.selectAll()
         self.address.setFocus()
         self.address_dialog.exec()
 
     def copy_address(self) -> None:
-        current = self.view.url()
+        current = self.page.url()
         if current.scheme() == "https":
-            QApplication.clipboard().setText(bytes(current.toEncoded().data()).decode("ascii"))
+            QApplication.clipboard().setText(_encoded(current))
 
     def open_address(self) -> None:
         value = self.address.text().strip()
@@ -190,24 +255,22 @@ class SourcePanel(QWidget):
         except ValueError:
             message = "Saisissez une adresse HTTPS valide, sans identifiants."
             status(self.address_error, message, "error")
-            self._notice(message, "error")
+            status(self.message, message, "error")
             return
-        site = origin_address(candidate)
-        if candidate not in self.session_sites and site not in self.additional | {self.primary}:
-            answer = QMessageBox.question(
-                self.address_dialog if self.address_dialog.isVisible() else self,
-                "Ouvrir un autre site",
-                f"Autoriser ce site pour la consultation en cours ?\n\n{site}",
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.No,
-            )
-            if answer is not QMessageBox.StandardButton.Yes:
-                return
-            self.session_sites.add(candidate)
-            self._apply_access()
-        self._clear_blocked()
+        if not self.page.policy.permits(url) and not self._confirm(
+            "Ouvrir un autre site",
+            f"Autoriser ce site pour la consultation en cours ?\n\n{origin_address(candidate)}",
+            "Autoriser et ouvrir",
+        ):
+            return
+        if self.pending_restore is not None:
+            self._reset_page()
+        self.business_origins.add(candidate)
+        self._apply_origins()
+        self._clear_blocked_sites()
+        self.restore_error = None
         self.address_dialog.accept()
-        self.view.setUrl(url)
+        self.page.setUrl(url)
 
     def zoom(self, delta: float) -> None:
         self.set_zoom(round((self.view.zoomFactor() + delta) * 100))
@@ -217,32 +280,18 @@ class SourcePanel(QWidget):
         self.view.setZoomFactor(bounded / 100)
         if persist:
             self.save_zoom(bounded)
-            self._notice(f"Zoom {bounded} %", "success")
-
-    def _notice(self, text: str, state: str = "", *, temporary: bool = True) -> None:
-        self.message_timer.stop()
-        status(self.message, text, state)
-        self.message.setToolTip(text)
-        self.message.show()
-        if temporary:
-            self.message_timer.start(3500)
-
-    def navigation_blocked(self) -> None:
-        self.blocked = True
-        self._notice("Ouverture bloquée par les règles de navigation.", "error", temporary=False)
+            status(self.message, f"Zoom {bounded} %", "success")
 
     def report_blocked_site(self, address: str) -> None:
         if (
             address in self.blocked_sites
-            or address in self.additional
-            or address == self.primary
-            or origin(address) in self.session_sites
+            or self.page.policy.permits(QUrl(address))
             or len(self.blocked_sites) >= 32
         ):
             return
         self.blocked_sites.add(address)
         self.review_blocked.setVisible(True)
-        self._notice("Site bloqué · Menu ⋯ pour examiner l’adresse.", "error", temporary=False)
+        self._show_association()
 
     def review_blocked_site(self) -> None:
         if not self.blocked_sites:
@@ -261,112 +310,198 @@ class SourcePanel(QWidget):
         answer = QMessageBox.question(
             self,
             f"Autoriser un site pour {self.source_name} ?",
-            f"Un site demandé par ce référentiel a été bloqué. Autorisez-le seulement si "
-            f"vous connaissez ce site et si son accès est nécessaire.\n\n{address}",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
+            "Autorisez ce site seulement si vous le connaissez et si son accès est nécessaire."
+            f"\n\n{address}",
+            _YES | _NO,
+            _NO,
         )
-        if answer is QMessageBox.StandardButton.Yes:
-            if self._update_access(self.primary, self.additional | {address}):
-                self._notice("Site autorisé. Actualisez la page pour réessayer.", "success")
+        if answer == _YES:
+            primary = origin_address(self.primary_origin) if self.primary_origin else ""
+            extras = {origin_address(site) for site in self.extra_origins}
+            if self._update_access(primary, extras | {address}):
+                status(self.message, "Site autorisé. Actualisez pour réessayer.", "success")
             else:
-                self._notice("Impossible d’enregistrer l’autorisation.", "error", temporary=False)
+                status(self.message, "Impossible d’enregistrer l’autorisation.", "error")
 
-    def _clear_blocked(self) -> None:
-        self.blocked = False
+    def _clear_blocked_sites(self) -> None:
         self.blocked_sites.clear()
         self.review_blocked.setVisible(False)
-        self.message_timer.stop()
-        self.message.hide()
 
-    def _association_changed(self, associated: bool) -> None:
-        self.associated = associated
-        self.associate.setEnabled(self.item_id is not None)
-        self.remove_association.setEnabled(associated)
-        association = "Référence associée au DAL" if associated else "Aucune référence associée"
-        title = f"{self.source_name} ✓" if associated else self.source_name
-        self.toolbar.title.setText(title)
-        self.toolbar.title.setAccessibleName(f"{self.source_name} · {association}")
-        self.toolbar.title.setToolTip(association)
+    def navigation_blocked(self, page: SourcePage) -> None:
+        if page is not self.page:
+            return
+        self.blocked = True
+        message = "Vérifiez les origines autorisées, puis réessayez."
+        if self.pending_restore is not None:
+            self.pending_restore = None
+            self.restore_error = message
+            self._show_association()
+        else:
+            status(self.message, message, "error")
 
-    def select_item(self, item_id: UUID | None, url: str | None) -> None:
+    def select_item(self, item_id: UUID, url: str | None) -> None:
         self.item_id = item_id
-        self.session_sites.clear()
-        self._clear_blocked()
-        self.view.history().clear()
-        self._association_changed(bool(url))
-        try:
-            if url:
-                stable = stable_reference(url)
-                parsed = https_url(stable)
-                self.session_sites.add(origin(stable))
-                self._apply_access()
-                self.address.setText(stable)
-                self.view.setUrl(parsed)
-                return
-        except ValueError:
-            self._notice("Référence invalide. Vérifiez son association.", "error", temporary=False)
-        self._apply_access()
-        self.view.setUrl(QUrl("about:blank"))
-        self.address.clear()
+        self.reference = url
+        self._reset_page()
+        self.business_origins.clear()
+        self._apply_origins()
+        self._clear_blocked_sites()
+        if url is not None:
+            self._restore()
+        else:
+            self.page.setUrl(_BLANK)
+            self._show_association()
 
     def clear_item(self) -> None:
-        self.select_item(None, None)
+        self.item_id = None
+        self.reference = None
+        self._reset_page()
+        self.business_origins.clear()
+        self._apply_origins()
+        self._clear_blocked_sites()
+        self.page.setUrl(_BLANK)
+        self._show_association()
 
-    def associate_current_page(self) -> None:
-        if self.item_id is None:
-            self._notice("Sélectionnez un DAL avant d’associer une page.", "error")
+    def retry_restore(self) -> None:
+        if self.reference is not None:
+            self._reset_page()
+            self._clear_blocked_sites()
+            self._restore()
+
+    def _restore(self) -> None:
+        if self.reference is None:
             return
         try:
-            value = stable_reference(self.view.url().toString())
+            value = stable_reference(self.reference, confirmed=True)
+            url = https_url(value)
+            self.business_origins.add(origin(_encoded(url)))
+            self._apply_origins()
+        except ValueError:
+            self.restore_error = "Vérifiez les adresses autorisées ou remplacez la référence."
+            self._show_association()
+            return
+        self.pending_restore = url
+        self.restore_error = None
+        self.address.setText(value)
+        self._show_association()
+        self.page.setUrl(url)
+
+    def _confirm(self, title: str, message: str, action: str) -> bool:
+        parent = self.address_dialog if self.address_dialog.isVisible() else self
+        dialog = QMessageBox(QMessageBox.Icon.Question, title, message, parent=parent)
+        accept = dialog.addButton(action, QMessageBox.ButtonRole.AcceptRole)
+        cancel = dialog.addButton(QMessageBox.StandardButton.Cancel)
+        dialog.setDefaultButton(cancel)
+        dialog.exec()
+        return dialog.clickedButton() is accept
+
+    def associate_current_page(self) -> None:
+        item_id, page, previous = self.item_id, self.page, self.reference
+        if item_id is None or not self.page_ready or self.saving:
+            return
+        value = _encoded(page.url())
+        try:
+            principal = {self.primary_origin} if self.primary_origin is not None else set()
+            sensitive = requires_reference_confirmation(value, self.business_origins | principal)
         except ValueError as error:
-            self._notice(str(error), "error")
+            suffix = " · Référence conservée" if previous is not None else ""
+            status(self.message, f"Association refusée. {error}{suffix}", "error")
             return
-        question = QMessageBox.question(
-            self,
-            "Associer cette page au DAL",
-            f"Enregistrer ce lien métier pour le DAL courant ?\n\n{value}",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-        if question is not QMessageBox.StandardButton.Yes:
+        if sensitive or previous is not None:
+            action = "Remplacer la référence" if previous is not None else "Associer quand même"
+            if sensitive:
+                action = "Remplacer quand même" if previous is not None else action
+                prompt = (
+                    "Cette adresse contient des paramètres potentiellement sensibles. "
+                    "Elle sera enregistrée uniquement sur ce poste et ne sera pas exportée."
+                )
+            else:
+                prompt = "Remplacer la référence enregistrée par la page actuellement affichée ?"
+            if not self._confirm(self.associate.text(), prompt, action):
+                return
+        if self.page is not page or self.item_id != item_id or self.reference != previous:
             return
-        label = f"{self.view.url().host()}{self.view.url().path()}"[:200]
-        self.save_reference(self.kind, self.item_id, value, label)
-        self._association_changed(True)
-        self._notice("Référence associée au DAL courant.", "success")
+        if not self.page_ready or _encoded(page.url()) != value:
+            status(self.message, "La page a changé. Vérifiez son adresse puis réessayez.", "error")
+            return
+        self.saving = True
+        self._update_actions()
+        status(self.message, "Enregistrement en cours…")
+        self.message.repaint()
+        try:
+            self.catalog.save_reference(
+                self.kind, item_id, value, self.source_name, confirmed=sensitive
+            )
+        except (ReferenceStorageError, ValueError):
+            suffix = " La référence précédente est conservée." if previous is not None else ""
+            status(self.message, f"Erreur de sauvegarde. Réessayez.{suffix}", "error")
+        else:
+            self.reference = value
+            self.pending_restore = None
+            self.restore_error = None
+            self._show_association()
+        finally:
+            self.saving = False
+            self._update_actions()
 
     def delete_association(self) -> None:
-        if self.item_id is None:
+        item_id, page, previous = self.item_id, self.page, self.reference
+        if item_id is None or previous is None:
             return
-        answer = QMessageBox.question(
-            self,
-            "Supprimer l’association",
-            f"Supprimer la référence {self.source_name} de ce DAL ?",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-        if answer is not QMessageBox.StandardButton.Yes:
+        if (
+            QMessageBox.question(
+                self,
+                "Supprimer l’association",
+                f"Supprimer la référence {self.source_name} de ce DAL ?",
+                _YES | _NO,
+                _NO,
+            )
+            != _YES
+        ):
             return
-        self.remove_reference(self.kind, self.item_id)
-        self.select_item(self.item_id, None)
-        self._notice("Association supprimée.", "success")
+        if self.page is not page or self.item_id != item_id or self.reference != previous:
+            return
+        try:
+            self.catalog.remove_reference(self.kind, item_id)
+        except ReferenceStorageError:
+            status(self.message, "Suppression impossible. La référence est conservée.", "error")
+            return
+        self.reference = None
+        self.pending_restore = None
+        self.restore_error = None
+        self._show_association()
 
-    def loading_changed(self, info: QWebEngineLoadingInfo) -> None:
-        if info.url().toString() == "about:blank":
+    def loading_changed(self, page: SourcePage, info: QWebEngineLoadingInfo) -> None:
+        if page is not self.page or info.url() == _BLANK:
             return
         state = info.status()
-        if state == QWebEngineLoadingInfo.LoadStatus.LoadStartedStatus:
+        load = QWebEngineLoadingInfo.LoadStatus
+        domain = QWebEngineLoadingInfo.ErrorDomain
+        if state == load.LoadStartedStatus:
             self.blocked = False
-            if not self.blocked_sites:
-                self._notice("Chargement…", temporary=False)
-        elif self.blocked_sites or self.blocked:
+            self.page_ready = False
+            self._show_association()
             return
-        elif state == QWebEngineLoadingInfo.LoadStatus.LoadSucceededStatus:
-            self._notice("Page chargée", "success")
-        elif state == QWebEngineLoadingInfo.LoadStatus.LoadFailedStatus:
-            self._notice(
-                "Chargement impossible. Vérifiez l’accès puis actualisez.", "error", temporary=False
-            )
+        target = self.pending_restore
+        self.pending_restore = None
+        code = info.errorCode() if info.errorDomain() == domain.HttpStatusCodeDomain else 0
+        self.page_ready = (
+            state == load.LoadSucceededStatus and not info.isErrorPage() and code < 400
+        )
+        if target is not None and (not self.page_ready or page.url() != target):
+            if self.page_ready or code in (401, 403):
+                reason = "Vérifiez l’accès à la page et, si nécessaire, reconnectez-vous."
+            elif info.errorDomain() == domain.CertificateErrorDomain:
+                reason = "Le certificat a été refusé. Vérifiez l’accès puis réessayez."
+            elif info.errorDomain() in (domain.ConnectionErrorDomain, domain.DnsErrorDomain):
+                reason = "Vérifiez la connexion réseau, puis réessayez."
+            else:
+                reason = "La page est inaccessible. Vérifiez l’accès puis réessayez."
+            self.restore_error = reason
+        elif self.page_ready and self.reference is not None and page.url() == QUrl(self.reference):
+            self.restore_error = None
+        if self.reference is None and not self.page_ready and not self.blocked:
+            self._update_actions()
+            status(self.message, "Non associé · chargement impossible. Réessayez.", "error")
         else:
-            self._notice("Chargement interrompu")
+            self._show_association()

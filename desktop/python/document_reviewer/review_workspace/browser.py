@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 
-from PySide6.QtCore import QObject, Qt, QUrl, Signal
+from PySide6.QtCore import QObject, QUrl, Signal
 from PySide6.QtWebEngineCore import (
     QWebEnginePage,
     QWebEngineProfile,
@@ -15,8 +15,11 @@ from PySide6.QtWebEngineWidgets import QWebEngineView
 from .navigation import origin, origin_address
 
 
-class OriginPolicy:
+class OriginPolicy(QObject):
+    origin_blocked = Signal(str)
+
     def __init__(self) -> None:
+        super().__init__()
         self.allowed: frozenset[tuple[str, int]] = frozenset()
 
     def add(self, origins: set[tuple[str, int]]) -> None:
@@ -39,8 +42,6 @@ def request_origin(url: QUrl) -> tuple[str, int] | None:
 
 
 class Interceptor(QWebEngineUrlRequestInterceptor):
-    origin_blocked = Signal(str)
-
     def __init__(self, policy: OriginPolicy, parent: QObject) -> None:
         super().__init__(parent)
         self.policy = policy
@@ -59,7 +60,7 @@ class Interceptor(QWebEngineUrlRequestInterceptor):
             and len(self.reported) < 32
         ):
             self.reported.add(candidate)
-            self.origin_blocked.emit(origin_address(candidate))
+            self.policy.origin_blocked.emit(origin_address(candidate))
 
 
 class SourcePage(QWebEnginePage):
@@ -77,7 +78,6 @@ class SourcePage(QWebEnginePage):
         self.fileSystemAccessRequested.connect(lambda request: request.reject())
         self.fullScreenRequested.connect(lambda request: request.reject())
         self.selectClientCertificate.connect(lambda selection: selection.selectNone())
-        self.profile().downloadRequested.connect(lambda download: download.cancel())
         settings = self.settings()
         for attribute in (
             QWebEngineSettings.WebAttribute.JavascriptCanOpenWindows,
@@ -93,6 +93,9 @@ class SourcePage(QWebEnginePage):
         settings.setUnknownUrlSchemePolicy(
             QWebEngineSettings.UnknownUrlSchemePolicy.DisallowUnknownUrlSchemes
         )
+
+    def fresh_page(self, view: QWebEngineView) -> "SourcePage":
+        return SourcePage(self.profile(), view, self.policy)
 
     def acceptNavigationRequest(
         self, url: QUrl | str, navigation_type: QWebEnginePage.NavigationType, is_main_frame: bool
@@ -120,11 +123,11 @@ def create_browser(owner: QObject) -> tuple[QWebEngineView, SourcePage, OriginPo
     view = QWebEngineView()
     policy = OriginPolicy()
     profile = QWebEngineProfile(owner)
+    profile.downloadRequested.connect(lambda download: download.cancel())
     profile.setHttpCacheType(QWebEngineProfile.HttpCacheType.MemoryHttpCache)
     interceptor = Interceptor(policy, profile)
     profile.setUrlRequestInterceptor(interceptor)
     page = SourcePage(profile, view, policy)
-    interceptor.origin_blocked.connect(page.origin_blocked, Qt.ConnectionType.QueuedConnection)
     view.setPage(page)
     view.setAcceptDrops(False)
     return view, page, policy

@@ -1,46 +1,71 @@
-from urllib.parse import parse_qsl, unquote, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, unquote, urlsplit
+
+_URL_ERROR = "Ouvrez une page métier à une adresse HTTPS sans identifiants."
 
 
 def origin(value: str) -> tuple[str, int]:
-    if any(char.isspace() or ord(char) < 32 or char == "\\" for char in value):
-        raise ValueError("URL invalide")
-    parsed = urlsplit(value)
+    if any(char.isspace() or ord(char) < 32 or ord(char) == 127 or char == "\\" for char in value):
+        raise ValueError(_URL_ERROR)
+    try:
+        parsed = urlsplit(value)
+        port = parsed.port
+    except ValueError:
+        raise ValueError(_URL_ERROR) from None
     if (
         parsed.scheme != "https"
         or not parsed.hostname
         or parsed.username is not None
         or parsed.password is not None
         or "%" in parsed.netloc
+        or port == 0
     ):
-        raise ValueError("Une URL HTTPS sans identifiants est requise")
-    port = parsed.port
-    if port == 0:
-        raise ValueError("Port invalide")
+        raise ValueError(_URL_ERROR)
     return parsed.hostname, 443 if port is None else port
 
 
-_SENSITIVE_KEYS = frozenset(
+_AUTH_KEYS = frozenset(
     {
         "access_token",
+        "accesstoken",
         "token",
         "id_token",
+        "idtoken",
+        "refresh_token",
+        "refreshtoken",
+        "authorization",
+        "api_key",
+        "apikey",
+        "x_amz_signature",
+        "x_goog_signature",
+        "password",
+        "passwd",
+        "sessionid",
+        "session_id",
+        "jsessionid",
+        "client_secret",
+        "samlresponse",
+        "saml_response",
+        "samlrequest",
+        "saml_request",
+        "assertion",
+        "authorization_code",
+        "auth_code",
+        "oauth_token",
+        "oauth_verifier",
+        "code_verifier",
+        "code_challenge",
+    }
+)
+_AMBIGUOUS_KEYS = frozenset(
+    {
         "code",
         "state",
         "session",
-        "sessionid",
-        "authorization",
         "auth",
-        "password",
-        "passwd",
         "sid",
-        "jsessionid",
         "csrf",
         "xsrf",
         "nonce",
-        "client_secret",
-        "assertion",
-        "samlresponse",
-        "samlrequest",
         "relaystate",
         "signature",
         "sig",
@@ -54,55 +79,77 @@ _AUTH_PATHS = frozenset(
         "logout",
         "signin",
         "signout",
+        "sign-in",
+        "sign-out",
         "oauth",
+        "oauth2",
         "sso",
         "authorize",
         "callback",
         "redirect",
         "authentication",
         "saml",
-        "session",
+        "saml2",
+        "login.action",
+        "logout.action",
+        "j_security_check",
     }
+)
+_AUTH_ERROR = (
+    "Cette adresse sert à l’authentification. Terminez la connexion, "
+    "puis ouvrez la page métier à associer."
 )
 
 
-def stable_reference(value: str) -> str:
-    """Validate and normalize a confirmed business link without exposing it in errors."""
+def _auth_path(path: str) -> bool:
+    return any(
+        part.partition(";")[0].casefold() in _AUTH_PATHS for part in unquote(path).split("/")
+    )
+
+
+def _reference_requires_confirmation(value: str) -> bool:
     origin(value)
     parsed = urlsplit(value)
-    decoded_path = unquote(parsed.path)
-    if any(part.casefold() in _AUTH_PATHS for part in decoded_path.split("/")):
-        raise ValueError(
-            "Cette adresse ressemble à une page de connexion ; "
-            "aucune association n’a été enregistrée."
-        )
-    for key, value in parse_qsl(parsed.query, keep_blank_values=True):
-        normalized = key.casefold().replace("-", "_")
-        value_text = value.casefold()
-        sensitive = (
-            "token",
-            "secret",
-            "session",
-            "csrf",
-            "xsrf",
-            "nonce",
-            "password",
-            "auth",
-            "oauth",
-            "sso",
-            "login",
-            "ticket",
-            "relaystate",
-        )
+    fragment_path, _, fragment_query = parsed.fragment.partition("?")
+    if _auth_path(parsed.path) or _auth_path(fragment_path.removeprefix("!")):
+        raise ValueError(_AUTH_ERROR)
+    # Inspect query, hash-router query and matrix parameters without rewriting the URL.
+    matrix = [
+        segment.partition(";")[2].replace(";", "&")
+        for path in (parsed.path, fragment_path)
+        for segment in path.split("/")
+        if ";" in segment
+    ]
+    params = [
+        (key.casefold().replace("-", "_"), parameter)
+        for group in (parsed.query, fragment_query or fragment_path, *matrix)
+        for key, parameter in parse_qsl(group, keep_blank_values=True)
+    ]
+    keys = {key for key, _ in params}
+    if keys & _AUTH_KEYS or ({"code", "state"} <= keys):
+        raise ValueError(_AUTH_ERROR)
+    for key, parameter in params:
+        parts = parameter.split(".")
         if (
-            normalized in _SENSITIVE_KEYS
-            or any(term in normalized for term in sensitive)
-            or any(term in value_text for term in sensitive)
+            parameter.casefold().startswith("bearer ")
+            or (len(parts) in (3, 5) and parts[0].startswith("eyJ") and all(parts))
+            or (key == "ticket" and parameter.startswith(("ST-", "PT-", "PGT-")))
         ):
-            raise ValueError(
-                "Cette adresse contient un paramètre sensible ; corrigez-la avant association."
-            )
-    return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, parsed.query, ""))
+            raise ValueError(_AUTH_ERROR)
+    return bool(keys & _AMBIGUOUS_KEYS)
+
+
+def requires_reference_confirmation(value: str, approved_origins: set[tuple[str, int]]) -> bool:
+    if origin(value) not in approved_origins:
+        raise ValueError("Ouvrez directement la page HTTPS du référentiel avant de l’associer.")
+    return _reference_requires_confirmation(value)
+
+
+def stable_reference(value: str, *, confirmed: bool = False) -> str:
+    """Return an exact business URL approved for persistence or restoration."""
+    if _reference_requires_confirmation(value) and not confirmed:
+        raise ValueError("Confirmez l’enregistrement des paramètres dans le stockage local.")
+    return value
 
 
 def origin_address(site: tuple[str, int]) -> str:

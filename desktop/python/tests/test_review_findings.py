@@ -26,6 +26,7 @@ from document_reviewer.review_findings.domain import (
     Reviewer,
     ReviewFinding,
 )
+from document_reviewer.review_workspace.adapters import SQLiteReferenceCatalog
 from document_reviewer.review_workspace.api import DocumentLocation, DocumentRevisionId, Pagination
 
 NOW = datetime(2026, 12, 2, 12, 30, tzinfo=UTC)
@@ -322,6 +323,30 @@ def test_export_confirm_overwrite_and_reopen_validation(tmp_path: Path) -> None:
         )
     assert len(service.list_for_dal(CAMPAIGN, DAL)) == 1
     assert load_workbook(destination, read_only=True).sheetnames == ["Detail"]
+
+
+def test_fdl_export_omits_local_source_references(tmp_path: Path) -> None:
+    service, _ = make_service(tmp_path)
+    references = SQLiteReferenceCatalog(tmp_path / "review.sqlite3")
+    query = "https://example.invalid/page?key=synthetic-local-value#section"
+    references.save_reference("confluence", DAL, query, "Confluence", confirmed=True)
+    service.create(campaign_id=CAMPAIGN, dal_id=DAL, revision_id=REVISION, text="Remarque")
+    path = tmp_path / "DAL.xlsx"
+    service.export_dal(
+        campaign_id=CAMPAIGN,
+        dal_id=DAL,
+        source_filename="DAL_V2.docx",
+        destination=path,
+        writer=OpenpyxlReadingSheetWriter(),
+    )
+    workbook = load_workbook(path)
+    try:
+        for row in workbook["Detail"].iter_rows():
+            for cell in row:
+                assert "synthetic-local-value" not in str(cell.value)
+                assert cell.hyperlink is None
+    finally:
+        workbook.close()
 
 
 def test_campaign_export_creates_individual_sheets_and_is_deterministic(tmp_path: Path) -> None:

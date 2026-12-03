@@ -17,13 +17,11 @@ leurs profils restent les mêmes pendant ces changements. La maximisation est
 temporaire. À la réouverture, l’application rétablit la disposition de base,
 les proportions et les zooms.
 
-L’application conserve dans `review-workspace.ini`, à côté de la base locale,
-les préférences d’affichage et les origines HTTPS explicitement approuvées, par
-référentiel. Elle enregistre uniquement le schéma, l’hôte et le port de ces sites.
-Une adresse de page saisie dans la barre est autorisée pour la consultation en
-cours après confirmation si son site est inconnu. Une référence liée à un DAL
-continue de permettre la restauration de ce lien confirmé. Les redirections ou
-ressources d’une autre origine restent bloquées tant que l’utilisateur ne les a
-pas approuvées. Les profils et leurs cookies restent en mémoire, avec les mêmes
-restrictions de navigation et de permissions. La remise à zéro de l’affichage
-préserve les autorisations HTTPS.
+L’application conserve les préférences d’affichage dans `review-workspace.ini`.
+Les sites HTTPS explicitement approuvés restent dans SQLite, par référentiel,
+selon l’[ADR-0008](0008-local-campaign-storage.md). Une adresse saisie dans la
+barre est autorisée pour le DAL courant après confirmation si son site est
+inconnu. Les redirections et ressources d’une autre origine restent bloquées
+jusqu’à son approbation. Les profils et leurs cookies restent en mémoire, avec les
+mêmes restrictions de navigation et de permissions. La remise à zéro de
+l’affichage préserve les autorisations HTTPS.

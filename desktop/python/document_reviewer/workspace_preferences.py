@@ -21,16 +21,8 @@ class WorkspacePreferences:
             return default
         return value if minimum <= value <= maximum else default
 
-    def write(self, key: str, value: str, *, immediate: bool = False) -> bool:
-        previous = self.settings.value(key) if immediate else None
+    def write(self, key: str, value: str) -> None:
         self.settings.setValue(key, value)
-        if not immediate or self.sync():
-            return True
-        if previous is None:
-            self.settings.remove(key)
-        else:
-            self.settings.setValue(key, previous)
-        return False
 
     def reset_display(self) -> None:
         self.settings.remove("display")
