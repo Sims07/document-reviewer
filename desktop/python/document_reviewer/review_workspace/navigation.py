@@ -150,3 +150,9 @@ def stable_reference(value: str, *, confirmed: bool = False) -> str:
     if _reference_requires_confirmation(value) and not confirmed:
         raise ValueError("Confirmez l’enregistrement des paramètres dans le stockage local.")
     return value
+
+
+def origin_address(site: tuple[str, int]) -> str:
+    host, port = site
+    authority = f"[{host}]" if ":" in host else host
+    return f"https://{authority}" if port == 443 else f"https://{authority}:{port}"

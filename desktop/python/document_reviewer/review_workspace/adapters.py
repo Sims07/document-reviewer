@@ -43,7 +43,7 @@ class SQLiteReferenceCatalog:
             if row is None:
                 db.execute("INSERT INTO workspace_schema VALUES (0)")
                 row = (0,)
-            if row[0] > 2:
+            if row[0] > 3:
                 raise RuntimeError("La base de relecture provient d’une version plus récente.")
             if row[0] < 1:
                 db.execute("""CREATE TABLE review_references (
@@ -56,7 +56,16 @@ class SQLiteReferenceCatalog:
                     kind TEXT NOT NULL CHECK(kind IN ('megaopex','confluence')),
                     host TEXT NOT NULL, port INTEGER NOT NULL,
                     PRIMARY KEY(kind, host, port))""")
-                db.execute("UPDATE workspace_schema SET version=2")
+            if row[0] < 3:
+                db.execute(
+                    "ALTER TABLE source_origins ADD COLUMN is_primary INTEGER NOT NULL "
+                    "DEFAULT 0 CHECK(is_primary IN (0, 1))"
+                )
+                db.execute(
+                    "CREATE UNIQUE INDEX source_primary_origin ON source_origins(kind) "
+                    "WHERE is_primary = 1"
+                )
+                db.execute("UPDATE workspace_schema SET version=3")
 
     @contextmanager
     def _transaction(self) -> Iterator[sqlite3.Connection]:
@@ -104,16 +113,33 @@ class SQLiteReferenceCatalog:
             )
         return rows.get("megaopex"), rows.get("confluence")
 
-    def source_origins(self, kind: str) -> set[tuple[str, int]]:
+    def source_access(self, kind: str) -> tuple[tuple[str, int] | None, set[tuple[str, int]]]:
         with self._transaction() as db:
-            return set(db.execute("SELECT host, port FROM source_origins WHERE kind=?", (kind,)))
+            rows = db.execute(
+                "SELECT host, port, is_primary FROM source_origins WHERE kind=?", (kind,)
+            )
+            primary: tuple[str, int] | None = None
+            extras: set[tuple[str, int]] = set()
+            for host, port, is_primary in rows:
+                if is_primary:
+                    primary = host, port
+                else:
+                    extras.add((host, port))
+            return primary, extras
 
-    def save_source_origins(self, kind: str, origins: set[tuple[str, int]]) -> None:
+    def source_origins(self, kind: str) -> set[tuple[str, int]]:
+        primary, extras = self.source_access(kind)
+        return extras | ({primary} if primary is not None else set())
+
+    def save_source_origins(
+        self, kind: str, origins: set[tuple[str, int]], primary: tuple[str, int] | None = None
+    ) -> None:
+        sites = origins | ({primary} if primary is not None else set())
         with self._transaction() as db:
             db.execute("DELETE FROM source_origins WHERE kind=?", (kind,))
             db.executemany(
-                "INSERT INTO source_origins VALUES(?,?,?)",
-                ((kind, host, port) for host, port in origins),
+                "INSERT INTO source_origins (kind, host, port, is_primary) VALUES(?,?,?,?)",
+                ((kind, host, port, (host, port) == primary) for host, port in sites),
             )
 
 

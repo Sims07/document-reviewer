@@ -37,6 +37,8 @@ Les commandes principales sont indiquées dans le [guide Windows](desktop/python
 
 Le dépôt public contient uniquement du code et des exemples synthétiques. Ne jamais déposer de documents ou de liens professionnels dans GitHub. Les campagnes, chemins locaux et liens métier confirmés sont conservés dans la base SQLite locale du profil applicatif Windows ; la base n’est pas chiffrée par défaut. Les procédures de sauvegarde et de restauration figurent dans [le guide Windows](desktop/python/WINDOWS.md).
 
+Dans la relecture, le menu « ⋯ » permet de choisir le triptyque ou de comparer le DAL à un seul référentiel. Chaque panneau dispose d’une commande de maximisation, avec retour par Échap. Les barres compactes donnent accès aux adresses, au zoom et aux associations. Les dispositions, les zooms et les autorisations HTTPS approuvées sont mémorisés localement. Le [guide Windows](desktop/python/WINDOWS.md) détaille les réglages de connexion.
+
 Les remarques architecturales restent elles aussi dans SQLite locale, associées au DAL et à sa révision. Le panneau de relecture permet d’exporter une FDL par DAL ou les FDL individuelles d’une campagne en XLSX compatible avec la macro historique. Les exports ne sont ni consolidés ni envoyés automatiquement. Voir [ADR-0009](docs/adr/0009-review-findings-storage-and-export.md).
 
 ## Expérimentation desktop

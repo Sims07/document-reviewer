@@ -34,12 +34,27 @@ class QtDocumentReader(QWidget):
         self.page.setAccessibleName("Numéro de page")
         self.page.setPrefix("Page ")
         self.page.setEnabled(False)
+        self.tabs.setCornerWidget(self.page)
+        self.page.hide()
+        self.text_point_size = self.text.font().pointSizeF()
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(self.page)
         layout.addWidget(self.tabs)
         self.page.valueChanged.connect(self.go_to_page)
         self.view.pageNavigator().currentPageChanged.connect(self.sync_page)
+
+    def set_zoom(self, percent: int) -> None:
+        factor = (percent or 100) / 100
+        self.preview.view.setZoomFactor(factor)
+        if percent:
+            self.view.setZoomMode(QPdfView.ZoomMode.Custom)
+            self.view.setZoomFactor(factor)
+        else:
+            self.view.setZoomMode(QPdfView.ZoomMode.FitInView)
+        font = self.text.font()
+        if self.text_point_size > 0:
+            font.setPointSizeF(self.text_point_size * factor)
+            self.text.setFont(font)
 
     def sync_page(self, index: int) -> None:
         if self.page.isEnabled() and 0 <= index < self.pdf.pageCount():
@@ -53,6 +68,7 @@ class QtDocumentReader(QWidget):
         self.revision_id = None
         self.pagination = None
         self.page.setEnabled(False)
+        self.page.hide()
         self.preview.clear()
         self.pdf.close()
         self.buffer.close()
@@ -80,6 +96,7 @@ class QtDocumentReader(QWidget):
         self.page.setRange(1, self.pdf.pageCount())
         self.page.setValue(1)
         self.page.setEnabled(True)
+        self.page.show()
         self.go_to_page(1)
 
     def go_to_page(self, number: int) -> None:

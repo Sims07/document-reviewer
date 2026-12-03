@@ -130,3 +130,22 @@ def test_additive_migration_keeps_legacy_associations_and_source_origins_are_iso
     assert reopened.source_origins("confluence") == set()
     reopened.save_source_origins("megaopex", set())
     assert store.source_origins("megaopex") == set()
+
+
+def test_primary_origin_migration_keeps_approved_sites(tmp_path):
+    database = tmp_path / "reviews.sqlite3"
+    with closing(sqlite3.connect(database)) as db, db:
+        db.execute("CREATE TABLE workspace_schema (version INTEGER NOT NULL)")
+        db.execute("INSERT INTO workspace_schema VALUES (2)")
+        db.execute(
+            "CREATE TABLE source_origins (kind TEXT, host TEXT, port INTEGER, "
+            "PRIMARY KEY(kind, host, port))"
+        )
+        db.execute("INSERT INTO source_origins VALUES('megaopex','sso.example.invalid',443)")
+    store = SQLiteReferenceCatalog(database)
+    extra = {("sso.example.invalid", 443)}
+    primary = ("catalogue.example.invalid", 443)
+    assert store.source_access("megaopex") == (None, extra)
+    store.save_source_origins("megaopex", extra, primary)
+    assert SQLiteReferenceCatalog(database).source_access("megaopex") == (primary, extra)
+    assert store.source_access("confluence") == (None, set())
