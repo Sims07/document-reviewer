@@ -1,5 +1,6 @@
 """Accessible local campaign dashboard and selection flow."""
 
+from collections.abc import Callable
 from pathlib import Path
 from uuid import UUID
 
@@ -22,7 +23,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..design_system import document_table, page_title, primary_button, status
-from .api import CampaignId, ProductId, ProductVersionId, ReviewStatus
+from .api import CampaignId, DalId, ProductId, ProductVersionId, ReviewStatus
 from .application import CampaignService
 
 
@@ -31,9 +32,14 @@ class CampaignHome(QWidget):
     campaign_selected = Signal(object)
     export_campaign = Signal(object)
 
-    def __init__(self, service: CampaignService) -> None:
+    def __init__(
+        self,
+        service: CampaignService,
+        count_findings: Callable[[CampaignId, DalId], int] | None = None,
+    ) -> None:
         super().__init__()
         self.service = service
+        self.count_findings = count_findings
         self.current_campaign: CampaignId | None = None
         self.rows: dict[int, UUID] = {}
         self.message = QLabel("Les données de relecture restent sur ce poste.")
@@ -355,7 +361,11 @@ class CampaignHome(QWidget):
                 self._status_label(item.status),
                 "Associée" if item.has_megaopex_reference else "À associer",
                 "Associée" if item.has_confluence_reference else "À associer",
-                "Indisponible",
+                (
+                    str(self.count_findings(item.campaign_id, item.dal_id))
+                    if self.count_findings is not None
+                    else "Indisponible"
+                ),
                 item.last_modified.astimezone().strftime("%d/%m/%Y %H:%M"),
             ]
             for column, value in enumerate(values):

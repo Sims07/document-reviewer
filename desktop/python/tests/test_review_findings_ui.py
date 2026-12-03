@@ -62,6 +62,7 @@ def test_campaign_shell_attaches_findings_panel_to_public_ids(findings_workspace
     assert workspace.findings_panel is not None
     assert workspace.findings_panel.campaign_id == CAMPAIGN
     assert workspace.findings_panel.dal_id == DAL
+    assert workspace.findings_action.text() == "Remarques (0)"
 
 
 def test_document_revision_fingerprint_changes_with_source_bytes(tmp_path: Path) -> None:
@@ -222,6 +223,8 @@ def test_add_edit_and_confirmed_delete_actions(qtbot, tmp_path: Path, monkeypatc
     )
     monkeypatch.setattr(FindingEditorDialog, "values", lambda _self: next(values))
 
+    counts: list[int] = []
+    panel.count_changed.connect(counts.append)
     panel.add_finding()
     created = store.list_for_dal(CAMPAIGN, DAL)[0]
     assert created.text == "Nouvelle remarque"
@@ -241,6 +244,7 @@ def test_add_edit_and_confirmed_delete_actions(qtbot, tmp_path: Path, monkeypatc
     )
     panel.delete_finding()
     assert store.list_for_dal(CAMPAIGN, DAL) == []
+    assert counts == [1, 1, 0]
 
 
 def test_profile_and_single_dal_export_actions(qtbot, tmp_path: Path, monkeypatch) -> None:
@@ -281,3 +285,18 @@ def test_profile_and_single_dal_export_actions(qtbot, tmp_path: Path, monkeypatc
     panel.export_fdl()
     assert destination.exists()
     assert "générée" in panel.status.text()
+
+
+def test_invalid_finding_stays_in_editor(qtbot) -> None:
+    dialog = FindingEditorDialog(None, revision_id=REVISION, anchor=None)
+    qtbot.addWidget(dialog)
+    dialog.reviewer.setText("Relecteur synthétique")
+    dialog.comment.setPlainText("Remarque à conserver")
+    dialog.page.setText("0")
+    dialog.accept()
+    assert dialog.result() != QDialog.DialogCode.Accepted
+    assert dialog.comment.toPlainText() == "Remarque à conserver"
+    assert dialog.validation_error.text()
+    dialog.page.setText("2")
+    dialog.accept()
+    assert dialog.result() == QDialog.DialogCode.Accepted

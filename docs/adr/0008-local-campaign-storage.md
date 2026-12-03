@@ -21,7 +21,8 @@ Les migrations additives du schéma de l’espace de relecture conservent les as
 - Les documents originaux restent à leur emplacement et sont ouverts en lecture seule par le lecteur.
 - La sauvegarde et la restauration se font application fermée en copiant le fichier SQLite depuis/vers un emplacement professionnel autorisé.
 - Le remplacement d’un document déplacé conserve l’identité du DAL et exige une réassociation locale.
-- Les remarques restent dans `review_findings`; le tableau affiche une valeur non disponible tant que l’API publique de comptage n’existe pas.
+- Les remarques restent dans `review_findings` ; le shell fournit le compteur issu du service au tableau sans accès aux tables d’un autre contexte. En l’absence du service, la valeur reste indisponible.
+- Les positions PDF et Texte sont des préférences locales par DAL et révision, sans contenu documentaire.
 - Le chiffrement, la synchronisation, les copies vers un service externe et les preuves de conformité sont hors de cette décision.
 
 ## Vérification

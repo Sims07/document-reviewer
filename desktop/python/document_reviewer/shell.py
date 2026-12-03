@@ -93,7 +93,10 @@ class Workspace(QMainWindow):
         store = SQLiteCampaignStore(database)
         self.references = SQLiteReferenceCatalog(database)
         self.campaigns = CampaignService(store, self.references, LocalDocumentInspector())
-        self.home = CampaignHome(self.campaigns)
+        self.home = CampaignHome(
+            self.campaigns,
+            self._count_findings if findings is not None else None,
+        )
         self.home.open_item.connect(self.open_item)
         self.home.campaign_selected.connect(self.remember_campaign)
         self.home.export_campaign.connect(self.export_campaign_findings)
@@ -126,6 +129,7 @@ class Workspace(QMainWindow):
 
         self.current_id: UUID | None = None
         self.pending_item: UUID | None = None
+        self.document.idle.connect(self._restore_reading_position)
         self.document.idle.connect(self._open_pending_item)
         self.current_selection: DocumentSelection | None = None
         self.current_campaign: CampaignId | None = None
@@ -136,7 +140,9 @@ class Workspace(QMainWindow):
         self.navigation_label.setTextFormat(Qt.TextFormat.PlainText)
         self.navigation_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.back_button = self.toolbar.command("Tableau de bord", self.show_home, "Retour aux DAL")
-        self.findings_action = self.toolbar.command("Remarques", self.toggle_findings, "Remarques")
+        self.findings_action = self.toolbar.command(
+            "Remarques", self.toggle_findings, "Remarques", follow_label=True
+        )
         self.findings_action.setEnabled(False)
         self.finish_button = self.toolbar.command(
             "Terminer et passer au suivant", self.finish_and_next, "Terminer et suivant"
@@ -261,6 +267,40 @@ class Workspace(QMainWindow):
             panel.set_zoom(100, persist=False)
         status(self.message, "Préférences d’affichage réinitialisées.", "success")
 
+    def _count_findings(self, campaign_id: CampaignId, dal_id: DalId) -> int:
+        if self.review_findings is None:
+            raise RuntimeError("Service de remarques indisponible.")
+        return len(self.review_findings.list_for_dal(campaign_id, dal_id))
+
+    def _reading_key(self) -> str | None:
+        selection = self.current_selection
+        if (
+            selection is None
+            or self.reader.revision_id != selection.revision_id
+            or self.current_id is None
+            or self.document.job is not None
+            or self.document.preview_pending
+        ):
+            return None
+        return f"reading/{self.current_id}/{selection.revision_id}"
+
+    def _save_reading_position(self) -> None:
+        key = self._reading_key()
+        if key is None:
+            return
+        position = self.reader.reading_position()
+        if position is not None:
+            mode, value = position
+            self.preferences.write(key, f"{mode}:{value}")
+
+    def _restore_reading_position(self) -> None:
+        key = self._reading_key()
+        if key is None:
+            return
+        mode, _, raw = self.preferences.text(key).partition(":")
+        if raw.isdecimal() and len(raw) <= 10:
+            self.reader.restore_reading_position(mode, int(raw))
+
     def toggle_findings(self) -> None:
         if self.findings_dock is not None:
             self.findings_dock.setVisible(not self.findings_dock.isVisible())
@@ -322,6 +362,7 @@ class Workspace(QMainWindow):
             self.pending_item = item_id
             status(self.message, "Ouverture du DAL demandé dès la fin du chargement…")
             return
+        self._save_reading_position()
         status(self.message, "")
         try:
             item = self.campaigns.get_item(item_id)
@@ -390,6 +431,7 @@ class Workspace(QMainWindow):
         self._update_actions(item.status)
 
     def show_home(self) -> None:
+        self._save_reading_position()
         self.pending_item = None
         if self.findings_dock is not None:
             self.findings_dock.hide()
@@ -463,6 +505,7 @@ class Workspace(QMainWindow):
     def attach_review_findings(self, campaign_id: CampaignId, dal_id: DalId) -> None:
         if self.review_findings is None:
             return
+        was_open = self.findings_dock is not None and self.findings_dock.isVisible()
         if self.findings_panel is not None:
             self.reader.revision_changed.disconnect(self.findings_panel.refresh)
             self.reader.text.selectionChanged.disconnect(self.findings_panel.refresh_action_state)
@@ -491,6 +534,12 @@ class Workspace(QMainWindow):
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, dock)
         self.findings_panel = panel
         self.findings_dock = dock
+        panel.count_changed.connect(self._update_findings_count)
+        self._update_findings_count(len(panel.findings))
+        dock.setVisible(was_open)
+
+    def _update_findings_count(self, count: int) -> None:
+        self.findings_action.setText(f"Remarques ({count})")
 
     def _selected_anchor(self) -> DocumentAnchor | None:
         selected = self.reader.selected_text_and_location()
@@ -575,6 +624,7 @@ class Workspace(QMainWindow):
             status(self.message, "Attendez la fin de l’ouverture du document.", "error")
             event.ignore()
         else:
+            self._save_reading_position()
             if not self.preferences.sync():
                 status(
                     self.message, "Impossible d’enregistrer les préférences d’affichage.", "error"
