@@ -5,8 +5,10 @@ from __future__ import annotations
 import sys
 import tempfile
 from pathlib import Path
+from xml.etree.ElementTree import ParseError
 from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 
+from defusedxml import DefusedXmlException
 from defusedxml.ElementTree import fromstring
 
 WORD_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -53,7 +55,7 @@ def count_comments(path: Path) -> int | None:
                 return 0
             root = fromstring(archive.read("word/comments.xml"))
             return len(root.findall(f"{{{WORD_NS}}}comment"))
-    except (OSError, BadZipFile, ValueError, SyntaxError):
+    except (OSError, BadZipFile, ValueError, ParseError, DefusedXmlException):
         return None
 
 
@@ -62,7 +64,6 @@ def main() -> int:
         print("Ce test necessite Windows et Word Desktop.")
         return 2
 
-    from PySide6.QtCore import QCoreApplication
     from PySide6.QtWidgets import (
         QApplication,
         QLabel,
@@ -128,7 +129,7 @@ def main() -> int:
     def open_word() -> None:
         open_button.setEnabled(False)
         status.setText("Activation OLE en cours...")
-        QCoreApplication.processEvents()
+        status.repaint()
         if not word.setControl(str(sample)) or word.isNull():
             status.setText("Activation OLE refusee ou indisponible. Ne changez pas les politiques.")
             return
@@ -138,16 +139,25 @@ def main() -> int:
         )
         save_button.setEnabled(True)
 
+    ole_error: int | None = None
+
     def save_copy() -> None:
+        nonlocal ole_error
+        ole_error = None
         if output.exists():
             status.setText("Copie deja presente. Relancez le POC pour un nouveau test.")
             return
         status.setText("Tentative SaveAs2 via OLE...")
-        QCoreApplication.processEvents()
+        status.repaint()
         word.dynamicCall("SaveAs2(const QVariant&, const QVariant&)", [str(output), 16])
-        verify()
+        if ole_error is None:
+            verify()
+        else:
+            status.setText(f"SaveAs2 refuse ou indisponible : {ole_error}.")
 
     def ole_exception(code: int, source: str, desc: str, help_text: str) -> None:
+        nonlocal ole_error
+        ole_error = code
         del source, desc, help_text
         status.setText(f"Erreur OLE : {code}. Aucun changement de securite a effectuer.")
 
