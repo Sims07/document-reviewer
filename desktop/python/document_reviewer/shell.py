@@ -89,7 +89,9 @@ class Workspace(QMainWindow):
             )
             database = app_data / "reviews.sqlite3"
         self.preferences = WorkspacePreferences(database.with_name("review-workspace.ini"))
-        self.word_copies = WordReviewCopyStore(database.parent / "word-review-copies", copy_windows_file)
+        self.word_copies = WordReviewCopyStore(
+            database.parent / "word-review-copies", copy_windows_file
+        )
         self.native_word = NativeWordPane()
         self.reader.tabs.setTabText(0, "Aperçu Word")
         self.reader.tabs.addTab(self.native_word, "Word natif")
@@ -225,7 +227,11 @@ class Workspace(QMainWindow):
             self._try_native_word()
         elif self.native_word.busy() and not self.native_word.detach():
             self.native_action.setChecked(True)
-            status(self.message, "Terminez l’ouverture ou fermez Word avant de changer de mode.", "error")
+            status(
+                self.message,
+                "Terminez l’ouverture ou fermez Word avant de changer de mode.",
+                "error",
+            )
 
     def _try_native_word(self) -> None:
         if (

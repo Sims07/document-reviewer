@@ -49,3 +49,5 @@ Scanner tous les fichiers source, résoudre imports relatifs/alias, imports de t
 
 ## Décisions et évolutions
 ADR pour stack, frontière métier, stockage, sécurité, contrats externes et décisions difficiles à inverser. Documenter contexte, options, conséquences, tests et migration. Toute évolution d'API ou de schéma traite compatibilité, données existantes et restauration. Pas de framework de médiation, bus ou microservice sans besoin démontré.
+
+Le shell compose le panneau Word natif expérimental et le magasin de copies par campagne/DAL/révision. Le lecteur passif et les contrats de révision restent indépendants. Voir [ADR-0011](adr/0011-native-word-review.md).

@@ -7,3 +7,5 @@ Le socle adopte Python/PySide6 sur Windows avec trois panneaux redimensionnables
 Le contexte `review_findings` conserve les remarques localement, les ancre à la révision ouverte et produit une fiche de lecture XLSX individuelle par DAL, ou une série de fiches individuelles par campagne, selon le format historique de la macro Word.
 
 Les données professionnelles sont confidentielles par défaut. Les essais réels sont réservés au poste autorisé. Le démarrage Qt et l’affichage des pages de connexion ont été observés lors de l’expérimentation. L’authentification complète et la fidélité Word restent à valider selon la [recette Windows](../desktop/python/WINDOWS.md). Voir [sécurité](SECURITY_AND_OBSERVABILITY.md) et [ADR plateforme](adr/0005-python-desktop.md).
+
+Le mode expérimental Word natif utilise une copie locale modifiable par révision, sans modifier le DAL original. Voir [ADR-0011](adr/0011-native-word-review.md).
