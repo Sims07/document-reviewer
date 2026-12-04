@@ -1,3 +1,4 @@
+import logging
 import sqlite3
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
@@ -79,6 +80,24 @@ def workspace(tmp_path, monkeypatch):
     monkeypatch.setattr(NativeWordPane, "start", lambda self, prepare: None)
     with open_workspace(tmp_path / "reviews.sqlite3") as window:
         yield window
+
+
+def test_minimize_restore_does_not_close_or_change_documents(workspace, caplog, qtbot):
+    workspace.show()
+    document = workspace.document
+    web_pages = {key: pane.page for key, pane in workspace.sources.items()}
+    with caplog.at_level(logging.INFO, logger="document_reviewer.diagnostics"):
+        workspace.showMinimized()
+        qtbot.waitUntil(workspace.isMinimized)
+        workspace.showNormal()
+        qtbot.waitUntil(lambda: workspace.isVisible() and not workspace.isMinimized())
+    messages = [r.getMessage() for r in caplog.records if r.name == "document_reviewer.diagnostics"]
+    assert [line for line in messages if line.startswith("window_")] == [
+        "window_minimized word=inactive",
+        "window_restored word=inactive",
+    ]
+    assert workspace.document is document
+    assert {key: pane.page for key, pane in workspace.sources.items()} == web_pages
 
 
 def test_native_splitters_and_profiles(workspace):
