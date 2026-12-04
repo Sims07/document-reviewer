@@ -168,7 +168,6 @@ def _decode_trace(line: str) -> list[str]:
     return lines
 
 
-
 class SafeEvents(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         return bool(

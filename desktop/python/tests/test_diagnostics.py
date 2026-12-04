@@ -71,7 +71,11 @@ def test_mechanism_records_chained_exception_and_not_values(tmp_path):
     assert not any(
         term in raw
         for term in (
-            "synthetic-secret", "synthetic-token", "C:", "document.docx", "source-private.py"
+            "synthetic-secret",
+            "synthetic-token",
+            "C:",
+            "document.docx",
+            "source-private.py",
         )
     )
     record = json.loads(raw.split(" ", 2)[2])
