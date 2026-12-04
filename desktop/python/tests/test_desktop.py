@@ -886,6 +886,86 @@ def test_back_to_campaign_detaches_word_without_finishing_the_item(
     assert "Word a été détaché" in workspace.home.message.text()
 
 
+def test_finish_and_next_guides_word_close_and_never_finishes_on_detach(
+    workspace, monkeypatch, tmp_path
+):
+    from document_reviewer.review_campaign.api import ReviewStatus
+
+    service = workspace.campaigns
+    product = service.create_product("Produit synthétique")
+    version = service.create_version(product.product_id, "v1")
+    campaign = service.create_campaign(version.version_id, "Campagne synthétique")
+    initial = synthetic_docx(tmp_path / "DAL-A.docx")
+    following = synthetic_docx(
+        tmp_path / "DAL-B.docx", "<w:p><w:r><w:t>Second DAL</w:t></w:r></w:p>"
+    )
+    first, second = service.import_documents(campaign.campaign_id, [initial, following])
+    opened = []
+    native = workspace.document
+    monkeypatch.setattr(native, "start", opened.append)
+    workspace.open_item(first.item_id)
+    before = initial.read_bytes()
+    attached, visible = True, True
+    monkeypatch.setattr(native, "attached", lambda: attached)
+    monkeypatch.setattr(native, "visible_word_open", lambda: visible)
+    monkeypatch.setattr(native, "detach", lambda: False)
+
+    workspace.finish_button.trigger()
+    assert "Ctrl+S" in workspace.finish_feedback.text()
+    assert "Ctrl+W" in workspace.finish_feedback.text()
+    assert not workspace.detach_before_finish.isHidden()
+    workspace.detach_before_finish.click()
+    assert "Détachement impossible" in workspace.finish_feedback.text()
+    assert workspace.current_id == first.item_id
+    assert service.get_item(first.item_id).status == ReviewStatus.IN_PROGRESS
+
+    def detach():
+        nonlocal attached
+        attached = False
+        native.released.emit()
+        return True
+
+    monkeypatch.setattr(native, "detach", detach)
+    workspace.detach_before_finish.click()
+    assert workspace.detach_before_finish.isHidden()
+    assert initial.read_bytes() == before
+    workspace.finish_button.trigger()
+    assert "Word est encore ouvert" in workspace.finish_feedback.text()
+    assert workspace.current_id == first.item_id
+    assert service.get_item(first.item_id).status == ReviewStatus.IN_PROGRESS
+    assert opened == [initial]
+
+    synthetic_docx(initial, "<w:p><w:r><w:t>Dernière version enregistrée</w:t></w:r></w:p>")
+    visible = False
+    workspace.finish_button.trigger()
+
+    finished = service.get_item(first.item_id)
+    assert finished.status == ReviewStatus.DONE
+    assert finished.revision.revision_id != first.revision.revision_id
+    assert workspace.current_id == second.item_id
+    assert opened == [initial, following]
+    assert workspace.finish_feedback.isHidden()
+
+
+def test_finish_notice_recovers_after_closing_embedded_word(workspace, monkeypatch, tmp_path):
+    service = workspace.campaigns
+    product = service.create_product("Produit synthétique")
+    version = service.create_version(product.product_id, "v1")
+    campaign = service.create_campaign(version.version_id, "Campagne synthétique")
+    source = synthetic_docx(tmp_path / "DAL fictif.docx")
+    item = service.import_documents(campaign.campaign_id, [source])[0]
+    workspace.open_item(item.item_id)
+    monkeypatch.setattr(workspace.document, "attached", lambda: True)
+    workspace.finish_button.trigger()
+    assert not workspace.detach_before_finish.isHidden()
+    monkeypatch.setattr(workspace.document, "attached", lambda: False)
+    monkeypatch.setattr(workspace.document, "visible_word_open", lambda: False)
+    workspace.document.released.emit()
+    assert workspace.detach_before_finish.isHidden()
+    assert "Word est fermé" in workspace.finish_feedback.text()
+    assert workspace.finish_button.isEnabled()
+
+
 def test_review_source_keeps_address_discreet_and_keyboard_accessible(workspace):
     panel = workspace.sources["confluence"]
     bar = panel.toolbar

@@ -156,6 +156,19 @@ class NativeWordPane(QWidget):
         win32gui.EnumWindows(collect, None)
         return result
 
+    def visible_word_open(self) -> bool | None:
+        """Return None if the desktop cannot be inspected safely."""
+        if sys.platform != "win32":
+            return False
+        try:
+            import pywintypes
+        except ImportError:
+            return None
+        try:
+            return any(kind == "OpusApp" for _, kind, _ in self.windows(visible_only=True))
+        except (ImportError, OSError, pywintypes.error):
+            return None
+
     def open_document(self, path: Path) -> None:
         import pywintypes
         import win32gui

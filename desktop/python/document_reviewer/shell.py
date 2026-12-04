@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QMainWindow,
     QMessageBox,
+    QPushButton,
     QSizePolicy,
     QStackedWidget,
     QVBoxLayout,
@@ -39,6 +40,7 @@ from PySide6.QtWidgets import (
 
 from .design_system import (
     CompactToolbar,
+    ReviewFeedback,
     ToolbarGlyph,
     VisualState,
     dashboard_hint,
@@ -226,6 +228,15 @@ class Workspace(QMainWindow):
         context.addWidget(self.arrangement_picker)
         header_layout.addLayout(context)
         header_layout.addWidget(self.toolbar)
+        self.finish_feedback = ReviewFeedback("")
+        self.detach_before_finish = QPushButton("Détacher Word")
+        self.detach_before_finish.setToolTip("Ouvrir Word à part sans fermer ni enregistrer le DAL")
+        self.detach_before_finish.clicked.connect(self._detach_word_to_finish)
+        self.detach_before_finish.hide()
+        finish_help = QHBoxLayout()
+        finish_help.addWidget(self.finish_feedback, 1)
+        finish_help.addWidget(self.detach_before_finish, alignment=Qt.AlignmentFlag.AlignTop)
+        header_layout.addLayout(finish_help)
         layout.addWidget(header)
         layout.addWidget(self.review_layout, 1)
         self.stack.addWidget(review_page)
@@ -241,9 +252,17 @@ class Workspace(QMainWindow):
             self.open_item(self.current_id)
 
     def _native_released(self) -> None:
-        self._refresh_current_revision()
+        refreshed = self._refresh_current_revision()
         if self.findings_panel is not None:
             self.findings_panel.refresh()
+        if self.finish_feedback.text():
+            self.detach_before_finish.hide()
+            if refreshed and self.document.visible_word_open() is False:
+                status(
+                    self.finish_feedback,
+                    "Word est fermé. Cliquez sur « Terminer et suivant ».",
+                    "success",
+                )
 
     def _refresh_current_revision(self) -> bool:
         if self.current_id is None:
@@ -442,6 +461,7 @@ class Workspace(QMainWindow):
                 "Une nouvelle révision du document a été détectée ; vérifiez de nouveau le DAL.",
                 "error",
             )
+        self._finish_notice("")
         self.current_id = item_id
         self.current_campaign = item.campaign_id
         self.current_selection = DocumentSelection(
@@ -502,6 +522,7 @@ class Workspace(QMainWindow):
             self.findings_dock.hide()
         for source in self.sources.values():
             source.clear_item()
+        self._finish_notice("")
         self.current_id = None
         self.current_campaign = None
         self.current_selection = None
@@ -535,11 +556,53 @@ class Workspace(QMainWindow):
         else:
             status(self.message, "Tous les DAL de la campagne sont terminés.", "success")
 
+    def _finish_notice(self, message: str, *, offer_detach: bool = False) -> None:
+        status(self.finish_feedback, message, "error" if message else "")
+        self.detach_before_finish.setVisible(offer_detach)
+
+    def _detach_word_to_finish(self) -> None:
+        if self.document.attached() and not self.document.detach():
+            self._finish_notice(
+                "Détachement impossible. Dans Word, enregistrez (Ctrl+S) et fermez "
+                "le document (Ctrl+W), puis réessayez.",
+                offer_detach=True,
+            )
+            return
+        self._finish_notice(
+            "Dans Word, enregistrez le DAL (Ctrl+S) et fermez-le (Ctrl+W), "
+            "puis cliquez sur « Terminer et suivant »."
+        )
+
     def finish_and_next(self) -> None:
-        if self.current_id is None or not self._can_leave_native_word():
+        if self.current_id is None:
+            return
+        if self.document.attached():
+            self._finish_notice(
+                "Le DAL est encore ouvert dans Word. Enregistrez (Ctrl+S), fermez le document "
+                "(Ctrl+W), puis cliquez à nouveau sur « Terminer et suivant ».",
+                offer_detach=True,
+            )
+            return
+        if self.document.busy():
+            self._finish_notice(
+                "Word est en cours d’ouverture. Attendez l’affichage du DAL, puis réessayez."
+            )
+            return
+        visible_word = self.document.visible_word_open()
+        if visible_word is not False:
+            self._finish_notice(
+                "Word est encore ouvert. Enregistrez et fermez les documents ouverts dans Word "
+                "avant de passer au DAL suivant."
+                if visible_word
+                else "Impossible de vérifier que Word est fermé. Fermez Word, puis réessayez."
+            )
             return
         if not self._refresh_current_revision():
+            self._finish_notice(
+                "Impossible de relire le DAL enregistré. La relecture reste ouverte."
+            )
             return
+        self._finish_notice("")
         item = self.campaigns.set_status(self.current_id, True)
         self._update_actions(item.status)
         self.open_next_todo()
