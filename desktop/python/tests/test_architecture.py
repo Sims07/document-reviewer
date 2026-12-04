@@ -22,6 +22,7 @@ LAYERS = {
     "pdf_ui": {"domain", "ports", "docx_ui", "api"},
     "docx_ui": {"ports"},
     "word_copy": {"adapters", "local_file", "ports"},
+    "word_comments": {"domain"},
     "word_native_ui": {"ports", "design_system"},
 }
 ROOT_LAYERS = {

@@ -13,6 +13,7 @@ from ...review_workspace.api import DocumentLocation, DocumentRevisionId, Pagina
 from ..domain import (
     DocumentAnchor,
     FindingId,
+    FindingOrigin,
     FindingPriority,
     PageProvenance,
     Reviewer,
@@ -72,6 +73,8 @@ class SQLiteFindingStore:
             )
 
     def save(self, finding: ReviewFinding) -> None:
+        if finding.origin is not FindingOrigin.MANUAL:
+            raise PersistenceError("Les commentaires Word restent dans leur document.")
         try:
             with closing(self._connect()) as connection, connection:
                 connection.execute(

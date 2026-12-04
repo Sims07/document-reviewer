@@ -86,3 +86,12 @@ normalement. L'aperçu reste disponible si l'intégration échoue. Le validateur
 passif refuse les champs, objets actifs et liens externes dans ce mode.
 Ne pas ouvrir de document réel non autorisé. Sauvegarder la base et ce dossier
 local ensemble, application et Word fermés. Voir [ADR-0011](../../docs/adr/0011-native-word-review.md).
+
+### Remarques Word et FDL
+
+Enregistrer les commentaires dans Word (Ctrl+S), puis actualiser les remarques.
+Les lignes Word sont en lecture seule dans Document Reviewer ; les modifier dans Word.
+L’export FDL relit la copie enregistrée de la révision courante et les remarques locales.
+Les anciennes copies restent conservées. En cas de lecture impossible, fermer Word
+et réessayer. La position textuelle ne constitue pas un numéro de page Word réel.
+Voir [ADR-0012](../../docs/adr/0012-word-comments.md).

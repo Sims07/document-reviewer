@@ -33,6 +33,7 @@ from .application import (
 from .domain import (
     AnchorState,
     DocumentAnchor,
+    FindingOrigin,
     FindingPriority,
     PageProvenance,
     ReviewFinding,
@@ -201,6 +202,7 @@ class ReviewFindingsPanel(QWidget):
         self.reassociate_button = QPushButton("Réassocier le passage")
         self.reassociate_button.setToolTip("Réassocier au passage sélectionné")
         self.export_button = QPushButton("Exporter la FDL…")
+        self.refresh_button = QPushButton("Actualiser les commentaires Word enregistrés")
         self.profile_button = QPushButton("Relecteur…")
         self.bo_fo = QLineEdit()
         self.bo_fo.setAccessibleName("BO / FO pour la fiche de lecture")
@@ -221,6 +223,13 @@ class ReviewFindingsPanel(QWidget):
         layout = QVBoxLayout(self)
         layout.addWidget(self.heading)
         layout.addWidget(self.add_button)
+        word_hint = QLabel(
+            "Word : Ctrl+S puis actualiser. Seule la copie de la révision courante est incluse ; "
+            "les anciennes copies restent conservées localement."
+        )
+        word_hint.setWordWrap(True)
+        layout.addWidget(word_hint)
+        layout.addWidget(self.refresh_button)
         layout.addLayout(filters)
         layout.addWidget(self.table, 1)
         layout.addLayout(editing)
@@ -237,16 +246,37 @@ class ReviewFindingsPanel(QWidget):
         self.reassociate_button.clicked.connect(self.reassociate_selected)
         self.profile_button.clicked.connect(self.edit_profile)
         self.export_button.clicked.connect(self.export_fdl)
+        self.refresh_button.clicked.connect(self.refresh)
         self.search.textChanged.connect(self.refresh_table)
         self.priority_filter.currentIndexChanged.connect(self.refresh_table)
         self.table.itemSelectionChanged.connect(self._sync_actions)
         self.refresh()
 
-    def refresh(self) -> None:
-        self.findings = self.service.list_for_dal(self.campaign_id, self.dal_id)
+    def refresh(self) -> bool:
+        selected = self._selected_finding()
+        selected_id = selected.id if selected is not None else None
+        try:
+            self.findings = self.service.list_for_dal(self.campaign_id, self.dal_id)
+        except (PersistenceError, OSError, ValueError):
+            self.heading.setText("Remarques — lecture incomplète")
+            self.export_button.setEnabled(False)
+            status(
+                self.status,
+                "Lecture impossible. Enregistrez puis fermez Word, et actualisez les remarques.",
+                "error",
+            )
+            return False
         self.heading.setText(f"Remarques ({len(self.findings)})")
+        self.export_button.setEnabled(True)
         self.refresh_table()
+        if selected_id is not None:
+            for row in range(self.table.rowCount()):
+                cell = self.table.item(row, 0)
+                if cell is not None and cell.data(Qt.ItemDataRole.UserRole) == selected_id:
+                    self.table.selectRow(row)
+                    break
         self.count_changed.emit(len(self.findings))
+        return True
 
     def refresh_action_state(self) -> None:
         self._sync_actions()
@@ -292,6 +322,8 @@ class ReviewFindingsPanel(QWidget):
                 page += labels[anchor.provenance]
             if anchor and anchor.paragraph:
                 page += f" / {anchor.paragraph}"
+            if finding.origin is FindingOrigin.WORD:
+                page = f"Word · {page}"
             excerpt = anchor.excerpt if anchor and anchor.excerpt else ""
             cells = (
                 page,
@@ -344,7 +376,7 @@ class ReviewFindingsPanel(QWidget):
     def edit_finding(self) -> None:
         finding = self._selected_finding()
         revision = self.revision()
-        if finding is None or revision is None:
+        if finding is None or revision is None or finding.origin is FindingOrigin.WORD:
             return
         selected = self.selected_anchor() if finding.revision_id != revision else finding.anchor
         if finding.anchor is not None and finding.revision_id != revision and selected is None:
@@ -392,7 +424,7 @@ class ReviewFindingsPanel(QWidget):
 
     def delete_finding(self) -> None:
         finding = self._selected_finding()
-        if finding is None:
+        if finding is None or finding.origin is FindingOrigin.WORD:
             return
         answer = QMessageBox.question(
             self,
@@ -413,7 +445,7 @@ class ReviewFindingsPanel(QWidget):
     def navigate_to_selected(self) -> None:
         finding = self._selected_finding()
         revision = self.revision()
-        if finding is None or finding.anchor is None:
+        if finding is None or finding.anchor is None or finding.origin is FindingOrigin.WORD:
             return
         if revision is None or finding.anchor.state_for(revision) == AnchorState.CHECK_REQUIRED:
             status(
@@ -429,6 +461,8 @@ class ReviewFindingsPanel(QWidget):
         finding = self._selected_finding()
         revision = self.revision()
         anchor = self.selected_anchor()
+        if finding is not None and finding.origin is FindingOrigin.WORD:
+            return
         if finding is None or revision is None or anchor is None:
             status(self.status, "Sélectionnez un passage dans la révision actuelle.", "error")
             return
@@ -477,6 +511,8 @@ class ReviewFindingsPanel(QWidget):
                 status(self.status, str(error), "error")
 
     def export_fdl(self) -> None:
+        if not self.refresh():
+            return
         current_revision = self.revision()
         stale = [
             finding
@@ -532,7 +568,7 @@ class ReviewFindingsPanel(QWidget):
                 version_override=self.version.text(),
             )
             status(self.status, "Fiche de lecture générée et vérifiée.", "success")
-        except (OSError, ValueError) as error:
+        except (OSError, ValueError, PersistenceError) as error:
             status(self.status, f"La fiche de lecture n’a pas pu être créée : {error}", "error")
 
     def _selected_finding(self) -> ReviewFinding | None:
@@ -551,12 +587,16 @@ class ReviewFindingsPanel(QWidget):
             and current_revision is not None
             and finding.revision_id != current_revision
         )
-        self.edit_button.setEnabled(finding is not None)
-        self.delete_button.setEnabled(finding is not None)
+        editable = finding is not None and finding.origin is FindingOrigin.MANUAL
+        self.edit_button.setEnabled(editable)
+        self.delete_button.setEnabled(editable)
         self.navigate_button.setEnabled(
             finding is not None
+            and editable
             and finding.anchor is not None
             and (finding.anchor.location is not None or finding.anchor.logical_position is not None)
             and not stale
         )
-        self.reassociate_button.setEnabled(stale and self.selected_anchor() is not None)
+        self.reassociate_button.setEnabled(
+            editable and stale and self.selected_anchor() is not None
+        )
