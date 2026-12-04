@@ -10,7 +10,12 @@ from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
 
 from .desktop_shortcut import ShortcutError, create_desktop_shortcut
-from .diagnostics import export_diagnostics, export_python_trace, local_diagnostics
+from .diagnostics import (
+    export_diagnostics,
+    export_python_trace,
+    local_diagnostics,
+    record_handled_exception,
+)
 from .review_findings.adapters.sqlite_store import default_database_path
 
 if TYPE_CHECKING:
@@ -35,15 +40,19 @@ def main() -> int:
     modes.add_argument("--diagnostic", action="store_true")
     modes.add_argument("--smoke", action="store_true")
     options = parser.parse_args()
-    if options.diagnostic:
-        from PySide6 import __version__
+    try:
+        if options.diagnostic:
+            from PySide6 import __version__
 
-        print(f"Python {sys.version.split()[0]} / PySide6 {__version__} / {sys.platform}")
-        return 0
-    if options.smoke:
-        with TemporaryDirectory() as directory:
-            return run_gui(Path(directory) / "reviews.sqlite3", diagnostics=False, smoke=True)
-    database = default_database_path()
+            print(f"Python {sys.version.split()[0]} / PySide6 {__version__} / {sys.platform}")
+            return 0
+        if options.smoke:
+            with TemporaryDirectory() as directory:
+                return run_gui(Path(directory) / "reviews.sqlite3", diagnostics=False, smoke=True)
+        database = default_database_path()
+    except Exception as error:
+        record_handled_exception(error, "application")
+        raise
     with local_diagnostics(database.parent / "diagnostics") as diagnostics:
         return run_gui(database, diagnostics=diagnostics, smoke=False)
 
@@ -83,7 +92,7 @@ def run_gui(database: Path, *, diagnostics: bool, smoke: bool) -> int:
             lambda release, cancel: stage_release(Path(root), release, cancel),
             os.environ.get("DR_UPDATE_RESULT", ""),
             version=version,
-            restart_blocker=window.word_close_blocker,
+            prepare_restart=window.save_word_before,
         )
         window.statusBar().addPermanentWidget(panel)
     shortcut_root = Path(root) if root and sys.platform == "win32" and not smoke else None
@@ -178,4 +187,8 @@ def save_python_trace(window: Workspace, directory: Path) -> None:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except Exception:
+        # The startup journal / stderr already has the sanitised traceback.
+        raise SystemExit(1) from None

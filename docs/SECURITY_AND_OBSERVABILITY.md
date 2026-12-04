@@ -69,3 +69,10 @@ de ses threads, y compris au chargement Qt. L’export dédié valide les champs
 seulement les types, modules de code reconnus, fonctions, lignes et codes d’erreur
 numériques. Jamais de valeurs locales, de lignes source, de chemins ni de texte
 d’exception. Pas de capture stdout/stderr, de collecte distante ni de dump natif.
+
+Les mêmes piles expurgées sont affichées directement sur la sortie d’erreur du
+processus Python, même si le journal local est indisponible. Les chemins
+interceptant des échecs Word ou de mise à jour pertinents les rapportent avec une
+catégorie fixe. Aucun texte brut ni flux console général n’est copié dans un
+export. Un diagnostic natif avec `PYTHONFAULTHANDLER` est volontaire, local et
+n’est jamais exporté automatiquement.

@@ -33,7 +33,13 @@ Pour sauvegarder ou restaurer, fermez d’abord l’application et vérifiez qu�
 
 Sur une page métier chargée, utilisez l’étoile ou le menu « ⋯ » du panneau MegaOPEX ou Confluence. « Associer cette page au DAL » enregistre la page pour ce DAL. Une fois la transaction enregistrée, le statut affiche « Associé ». Une adresse avec des paramètres ambigus demande un accord avant sauvegarde. Lorsque vous consultez une autre page, « Revenir à la page associée » retrouve le lien enregistré et « Remplacer la référence par cette page » demande une confirmation avant de le remplacer.
 
-**Retour aux DAL.** Si Word est intégré, ce bouton détache sa fenêtre et revient à la liste sans fermer Word, enregistrer à votre place ni terminer la relecture. Enregistrez ou fermez le DAL dans Word avant d’en ouvrir un autre. Si l’ouverture de Word est en cours ou si Windows refuse le détachement, la relecture reste affichée. Une mise à jour préparée reste prête à installer jusqu’à ce que Word soit fermé ou détaché.
+**Changer de DAL, fermer l’application ou installer une mise à jour.** Document Reviewer
+enregistre et ferme dans Word uniquement le DAL qu’il a ouvert. « Retour aux DAL »
+ne marque pas la relecture comme terminée. « Terminer et suivant » ne le fait que si
+Word confirme la fermeture et si la dernière version enregistrée est lisible.
+Si Word affiche un dialogue ou refuse l’enregistrement, traitez le message dans Word.
+Les autres documents restent intacts et une mise à jour préparée reste disponible.
+Réduire la fenêtre, en revanche, ne déclenche aucun enregistrement automatique.
 
 Le DAL ouvre ses deux références lors de la reprise de la relecture. L’icône de lien dans chaque panneau ouvre l’adresse ; les commandes précédentes, suivantes et de zoom sont dans le menu « ⋯ ». Les badges reflètent l’état du lien enregistré. Le menu « ⋯ », puis « Paramètres avancés · Accès au référentiel », permet de revoir les sites approuvés. En cas de session expirée, terminez la connexion puis utilisez « Revenir à la page associée ». En cas d’échec de restauration, vérifiez l’accès et réessayez. La référence enregistrée reste disponible.
 
@@ -95,12 +101,11 @@ ne couvre pas un arrêt natif du processus principal.
 
 ## Relire un DAL dans Word Desktop
 
-Ouvrir un DAL DOCX dans une campagne lance Word dans le panneau Document. Fermer
-les autres fenêtres Word avant l’ouverture. Enregistrer avec Ctrl+S puis fermer
-Word ou le détacher avant de changer de DAL. Après un détachement, terminer la
-fermeture du fichier dans Word avant de rouvrir un DAL dans l’application.
-En cas de blocage, le panneau Document indique la cause connue et propose
-« Rouvrir dans Word ».
+Ouvrir un DAL DOCX dans une campagne lance Word dans le panneau Document. Fermez
+les autres documents Word avant l’ouverture si le panneau le demande. Vous pouvez
+enregistrer avec Ctrl+S pendant la relecture. Lorsque vous quittez le DAL via
+l’application, Word enregistre le fichier d’origine, puis ferme ce document.
+En cas de blocage, résolvez la demande affichée avant de réessayer.
 
 Le fichier original est ouvert à son emplacement. Ctrl+S modifie le DAL
 lui-même ; aucune copie de relecture n’est créée. Les anciennes copies locales
@@ -127,3 +132,13 @@ La commande d’export ne crée pas de fichier si aucune exception n’a été e
 Un arrêt natif ou une erreur du lanceur initial peut ne laisser aucune trace Python :
 vérifiez alors le Moniteur de fiabilité Windows (`perfmon /rel`) pour le module
 défaillant et le code d’exception, ou le message du terminal qui lance `Start.cmd`.
+
+
+La console qui exécute `Start.cmd` affiche également ces piles expurgées, même
+si le journal local ne peut être ouvert. Les erreurs anticipées et interceptées
+ne sont pas toutes des plantages ; comparez l’heure avec la fermeture constatée.
+Pour tenter un diagnostic d’un arrêt natif, ouvrez d’abord `cmd.exe`, puis tapez
+`set "PYTHONFAULTHANDLER=1"` et lancez `Start.cmd` dans cette même fenêtre.
+Ce mode volontaire peut afficher les chemins de fichiers Python : relisez et masquez
+les informations locales avant tout partage. Il ne couvre pas tous les arrêts brutaux
+et sa sortie n’est pas incluse dans l’export.

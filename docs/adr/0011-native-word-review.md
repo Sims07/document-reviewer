@@ -38,3 +38,11 @@ Sur Windows autorisé, ouvrir un DOCX synthétique avec des champs usuels puis
 un DAL autorisé. Vérifier ouverture, ruban, redimensionnement, focus, commentaire,
 Ctrl+S, réouverture du fichier original, FDL, détachement et changement de DAL.
 Vérifier l'absence de nouvelle copie. Ne pas publier de documents réels.
+
+Pour un départ explicite (changer de DAL, revenir à la liste, fermer ou
+redémarrer), l’adaptateur Word réutilise le modèle objet de la fenêtre intégrée
+ou détachée connue. Il vérifie l’identité native et le chemin complet, demande à
+Word d’enregistrer le document puis vérifie sa fermeture avant de poursuivre.
+Il ne quitte jamais Word et ne ferme aucun autre document. Les appels Word se
+font hors du thread d’interface ; un refus ou une fermeture non confirmée bloque
+la transition. La réduction de l’application reste un détachement sans sauvegarde.
