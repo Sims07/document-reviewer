@@ -8,9 +8,9 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QWindow
-from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QVBoxLayout, QWidget
 
-from ..design_system import CompactToolbar, status
+from ..design_system import CompactToolbar, ReviewFeedback, ToolbarGlyph, VisualState, status
 
 
 def matches_word_title(title: str, stem: str) -> bool:
@@ -51,15 +51,25 @@ class NativeWordPane(QWidget):
         self.original_style = 0
         self.original_ex_style = 0
         self.restore_placement: Callable[[], None] | None = None
-        self.message = QLabel("Ouvrez un DAL pour l’afficher dans Word.")
-        self.message.setWordWrap(True)
-        self.toolbar = CompactToolbar("Document", "Actions du document")
-        self.reopen_action = self.toolbar.command("Rouvrir dans Word", reopen, "↻")
-        self.maximize_action = self.toolbar.command("Maximiser le panneau", maximize, "⤢")
-        self.detach_action = self.toolbar.command("Détacher Word", self.detach_command, "↗")
+        self.setProperty("reviewPane", True)
+        self.message = ReviewFeedback(
+            "Ouvrez un DAL pour l’afficher dans Word.",
+            quiet=frozenset({"Word natif — DAL original."}),
+        )
+        self.toolbar = CompactToolbar("Word", "Actions du document", review=True)
+        self.reopen_action = self.toolbar.command(
+            "Rouvrir dans Word", reopen, glyph=ToolbarGlyph.RELOAD
+        )
+        self.maximize_action = self.toolbar.command(
+            "Maximiser le panneau", maximize, glyph=ToolbarGlyph.EXPAND
+        )
+        self.detach_action = self.toolbar.command(
+            "Détacher Word", self.detach_command, glyph=ToolbarGlyph.DETACH
+        )
         self.detach_action.setEnabled(False)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setContentsMargins(3, 3, 3, 3)
+        layout.setSpacing(3)
         layout.addWidget(self.toolbar)
         layout.addWidget(self.message)
         self.host = QWidget()
@@ -197,6 +207,7 @@ class NativeWordPane(QWidget):
             if win32gui.IsChild(int(self.host.winId()), self.handle) or (
                 win32gui.GetAncestor(self.handle, win32con.GA_ROOT) == int(self.window().winId())
             ):
+                self.toolbar.set_badge("Original", VisualState.SUCCESS)
                 status(self.message, "Word natif — DAL original.", "success")
                 return
         except pywintypes.error:
@@ -259,6 +270,7 @@ class NativeWordPane(QWidget):
 
     def clear_container(self) -> None:
         self.timer.stop()
+        self.toolbar.set_badge("")
         if self.container is not None:
             self.host_layout.removeWidget(self.container)
             self.container.hide()

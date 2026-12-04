@@ -21,7 +21,15 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .design_system import CompactToolbar, heading, status
+from .design_system import (
+    CompactToolbar,
+    ToolbarGlyph,
+    VisualState,
+    dashboard_hint,
+    dashboard_surface,
+    heading,
+    status,
+)
 from .review_campaign.adapters import LocalDocumentInspector, SQLiteCampaignStore
 from .review_campaign.api import CampaignId, DalId, ReviewItemSummary, ReviewStatus
 from .review_campaign.application import CampaignService, MissingDocumentError
@@ -122,26 +130,35 @@ class Workspace(QMainWindow):
         self.current_campaign: CampaignId | None = None
         self.findings_dock: QDockWidget | None = None
         self.findings_panel: ReviewFindingsPanel | None = None
-        self.toolbar = CompactToolbar("Navigation", "Actions de relecture")
+        self.toolbar = CompactToolbar("Relecture", "Actions de relecture", review=True)
         self.navigation_label = heading("Aucun DAL sélectionné")
         self.navigation_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.navigation_label.setProperty("reviewTitle", True)
+        self.review_context = dashboard_hint()
+        self.review_context.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.navigation_label.setSizePolicy(
             QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
         )
         self.back_button = self.toolbar.command(
-            "Tableau de bord", self.return_to_campaign, "Retour aux DAL"
+            "Tableau de bord", self.return_to_campaign, "Retour aux DAL", glyph=ToolbarGlyph.BACK
         )
         self.findings_action = self.toolbar.command(
-            "Remarques", self.toggle_findings, "Remarques", follow_label=True
+            "Remarques", self.toggle_findings, follow_label=True, glyph=ToolbarGlyph.NOTES
         )
         self.findings_action.setEnabled(False)
         self.finish_button = self.toolbar.command(
-            "Terminer et passer au suivant", self.finish_and_next, "Terminer et suivant"
+            "Terminer et passer au suivant",
+            self.finish_and_next,
+            "Terminer et suivant",
+            glyph=ToolbarGlyph.DONE,
+            emphasis=True,
         )
         self.previous_button = self.toolbar.command(
-            "DAL précédent", lambda: self.move_item(-1), "←"
+            "DAL précédent", lambda: self.move_item(-1), glyph=ToolbarGlyph.PREVIOUS
         )
-        self.next_button = self.toolbar.command("DAL suivant", lambda: self.move_item(1), "→")
+        self.next_button = self.toolbar.command(
+            "DAL suivant", lambda: self.move_item(1), glyph=ToolbarGlyph.NEXT
+        )
         self.next_open_button = self.toolbar.command("Prochain non terminé", self.open_next_todo)
         self.reopen_button = self.toolbar.command("Rouvrir la relecture", self.reopen_current)
         self.export_campaign_button = self.toolbar.command(
@@ -150,6 +167,7 @@ class Workspace(QMainWindow):
         self.arrangement_actions: dict[ReviewArrangement, QAction] = {}
         self.arrangement_picker = QComboBox()
         self.arrangement_picker.setAccessibleName("Disposition des panneaux")
+        self.arrangement_picker.setProperty("dashboardControl", True)
         for arrangement, label in (
             (ReviewArrangement.TRIPTYCH, "Disposition · Triptyque"),
             (ReviewArrangement.DOCUMENT, "Disposition · Lecture du DAL"),
@@ -176,13 +194,22 @@ class Workspace(QMainWindow):
 
         review_page = QWidget()
         layout = QVBoxLayout(review_page)
-        layout.setContentsMargins(5, 5, 5, 5)
-        layout.setSpacing(4)
+        layout.setContentsMargins(8, 8, 8, 6)
+        layout.setSpacing(6)
+        header = dashboard_surface()
+        header_layout = QVBoxLayout(header)
+        header_layout.setContentsMargins(8, 5, 8, 5)
+        header_layout.setSpacing(4)
         context = QHBoxLayout()
-        context.addWidget(self.navigation_label, 1)
+        titles = QVBoxLayout()
+        titles.setSpacing(0)
+        titles.addWidget(self.navigation_label)
+        titles.addWidget(self.review_context)
+        context.addLayout(titles, 1)
         context.addWidget(self.arrangement_picker)
-        layout.addLayout(context)
-        layout.addWidget(self.toolbar)
+        header_layout.addLayout(context)
+        header_layout.addWidget(self.toolbar)
+        layout.addWidget(header)
         layout.addWidget(self.review_layout, 1)
         self.stack.addWidget(review_page)
         self.setCentralWidget(self.stack)
@@ -411,11 +438,13 @@ class Workspace(QMainWindow):
             ),
             None,
         )
-        self.navigation_label.setText(
-            f"{item.name} · version du DAL {item.document_version or 'non renseignée'} · "
-            f"campagne {campaign.name if campaign else 'inconnue'}"
+        self.navigation_label.setText(item.name)
+        self.navigation_label.setToolTip(item.name)
+        self.review_context.setText(
+            f"{campaign.name if campaign else 'Campagne inconnue'} · "
+            f"Version du DAL : {item.document_version or 'non renseignée'}"
         )
-        self.navigation_label.setToolTip(self.navigation_label.text())
+        self.review_context.setToolTip(self.review_context.text())
         if self.review_findings is not None:
             self.attach_review_findings(item.campaign_id, item.dal_id, path)
         try:
@@ -512,10 +541,14 @@ class Workspace(QMainWindow):
         self.next_button.setEnabled(0 <= index < len(items) - 1)
         if index >= 0:
             label = "Terminé" if state is ReviewStatus.DONE else "En cours"
-            self.toolbar.title.setText(f"DAL {index + 1}/{len(items)} · {label}")
+            self.toolbar.title.setText(f"DAL {index + 1}/{len(items)}")
             self.toolbar.title.setToolTip(self.toolbar.title.text())
+            self.toolbar.set_badge(
+                label, VisualState.SUCCESS if state is ReviewStatus.DONE else VisualState.PROGRESS
+            )
         else:
-            self.toolbar.title.setText("Navigation")
+            self.toolbar.title.setText("Relecture")
+            self.toolbar.set_badge("")
         self.next_open_button.setEnabled(active)
         self.finish_button.setEnabled(active and state is not ReviewStatus.DONE)
         self.reopen_button.setEnabled(active and state is ReviewStatus.DONE)

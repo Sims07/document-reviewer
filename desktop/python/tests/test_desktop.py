@@ -348,7 +348,8 @@ def test_workspace_restores_selected_campaign_and_dal(qtbot, tmp_path, monkeypat
         assert window.stack.currentIndex() == 1
         assert window.current_selection is not None
         assert window.current_selection.revision_id == item.revision.revision_id
-        assert "Reprise après fermeture" in window.navigation_label.text()
+        assert window.navigation_label.text() == item.name
+        assert "Reprise après fermeture" in window.review_context.text()
         assert window.sources["megaopex"].address.text() == "https://example.invalid/catalogue/dal"
         assert window.sources["confluence"].address.text() == confluence
         assert ("sso.example.invalid", 443) in window.sources["confluence"].page.policy.allowed
@@ -784,3 +785,34 @@ def test_back_to_campaign_detaches_word_without_finishing_the_item(
     assert service.get_item(item.item_id).status == ReviewStatus.IN_PROGRESS
     assert source.read_bytes() == before
     assert "Word a été détaché" in workspace.home.message.text()
+
+
+def test_review_source_keeps_address_discreet_and_keyboard_accessible(workspace):
+    panel = workspace.sources["confluence"]
+    bar = panel.toolbar
+    bar.set_compact(False)
+    bar.resize(620, 38)
+    assert bar.property("reviewToolbar") is True
+    assert panel.address_dialog.isHidden()
+    address_button = next(
+        button
+        for button in bar.findChildren(QToolButton)
+        if button.accessibleName() == "Afficher ou modifier l’adresse"
+    )
+    assert address_button.text() == ""
+    assert not address_button.icon().isNull()
+    assert address_button.focusPolicy() == Qt.FocusPolicy.StrongFocus
+    assert address_button.toolTip() == address_button.accessibleName()
+    assert any(action.text() == "Agrandir le zoom" for action in bar.menu.actions())
+
+    panel.select_item(UUID(int=1), None)
+    assert panel.toolbar.badge.text() == "À associer"
+    assert panel.message.isHidden()
+    panel.renderer_failed = True
+    panel._show_association()
+    assert not panel.message.isHidden()
+    assert "Rendu interrompu" in panel.message.text()
+
+    bar.set_compact(True)
+    assert address_button.isHidden()
+    assert any(action.text() == "Afficher ou modifier l’adresse" for action in bar.menu.actions())
