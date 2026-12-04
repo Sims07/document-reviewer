@@ -21,8 +21,9 @@ from PySide6.QtWidgets import (
 from ..design_system import CompactToolbar, heading, primary_button, status
 from .browser import SourcePage
 from .navigation import origin, origin_address, requires_reference_confirmation, stable_reference
-from .ports import ReferenceCatalog, ReferenceStorageError
+from .ports import ReferenceCatalog, ReferenceStorageError, SourceCredentialStore
 from .source_access_ui import SourceAccessDialog, https_url
+from .source_login_ui import SourceLoginControls
 
 _BLANK = QUrl("about:blank")
 _YES = QMessageBox.StandardButton.Yes
@@ -45,6 +46,8 @@ class SourcePanel(QWidget):
         save_origins: Callable[[set[tuple[str, int]], tuple[str, int] | None], None],
         save_zoom: Callable[[int], None],
         toggle_maximize: Callable[[], None],
+        *,
+        credential_store: SourceCredentialStore | None = None,
     ) -> None:
         super().__init__()
         self.source_name = name
@@ -87,6 +90,18 @@ class SourcePanel(QWidget):
             "Supprimer l’association", self.delete_association
         )
         self.toolbar.command("Paramètres avancés · Accès au référentiel…", self.edit_access)
+        self.login_controls = (
+            SourceLoginControls(self, self._ready_login_page, credential_store)
+            if kind == "confluence" and credential_store is not None
+            else None
+        )
+        if self.login_controls is not None:
+            login = self.login_controls
+            self.toolbar.command("Mémoriser la connexion Confluence…", login.remember)
+            self.toolbar.command(
+                "Préremplir la connexion Confluence", lambda: login.fill(interactive=True)
+            )
+            self.toolbar.command("Oublier la connexion Confluence…", login.forget)
         self.review_blocked = self.toolbar.command(
             "Examiner un site bloqué…", self.review_blocked_site
         )
@@ -147,6 +162,11 @@ class SourcePanel(QWidget):
         )
         self._connect_page(page)
         self._update_actions()
+
+    def _ready_login_page(self) -> SourcePage | None:
+        return (
+            self.page if self.isVisible() and self.page_ready and not self.renderer_failed else None
+        )
 
     def _connect_page(self, page: SourcePage) -> None:
         page.urlChanged.connect(lambda url: self._url_changed(page, url))
@@ -567,3 +587,5 @@ class SourcePanel(QWidget):
             status(self.message, "Non associé · chargement impossible. Réessayez.", "error")
         else:
             self._show_association()
+        if self.page_ready and self.login_controls is not None:
+            self.login_controls.fill()

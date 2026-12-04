@@ -1,5 +1,6 @@
 """Desktop composition root for campaigns and the three-pane review workspace."""
 
+import sys
 from functools import partial
 from pathlib import Path
 from uuid import UUID
@@ -34,6 +35,7 @@ from .review_layout import ReviewArrangement, ReviewLayout
 from .review_workspace.adapters import SQLiteReferenceCatalog
 from .review_workspace.api import DocumentRevisionId, DocumentSelection
 from .review_workspace.browser import create_browser
+from .review_workspace.credential_store import WindowsConfluenceCredentialStore
 from .review_workspace.ports import ReferenceStorageError
 from .review_workspace.source_ui import SourcePanel
 from .review_workspace.word_native_ui import NativeWordPane
@@ -98,6 +100,11 @@ class Workspace(QMainWindow):
                 partial(self.references.save_source_origins, kind),
                 partial(self.save_source_zoom, kind),
                 partial(self.maximize_panel, kind),
+                credential_store=(
+                    WindowsConfluenceCredentialStore()
+                    if kind == "confluence" and sys.platform == "win32"
+                    else None
+                ),
             )
             panel.set_zoom(
                 self.preferences.integer(f"display/{kind}-zoom", 100, 50, 250), persist=False
