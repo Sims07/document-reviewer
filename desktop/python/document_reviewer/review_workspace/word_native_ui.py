@@ -4,6 +4,7 @@ import os
 import sys
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer, Signal
@@ -11,6 +12,13 @@ from PySide6.QtGui import QWindow
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from ..design_system import CompactToolbar, ReviewFeedback, ToolbarGlyph, VisualState, status
+
+
+@dataclass(frozen=True)
+class DetachedWord:
+    path: Path
+    handle: int
+    owner: tuple[int, int]
 
 
 def matches_word_title(title: str, stem: str) -> bool:
@@ -51,6 +59,8 @@ class NativeWordPane(QWidget):
         self.original_style = 0
         self.original_ex_style = 0
         self.restore_placement: Callable[[], None] | None = None
+        self.detached_for_minimize: DetachedWord | None = None
+        self.open_paused_at: float | None = None
         self.setProperty("reviewPane", True)
         self.message = ReviewFeedback(
             "Ouvrez un DAL pour l’afficher dans Word.",
@@ -96,7 +106,34 @@ class NativeWordPane(QWidget):
             self.fail("Le DAL DOCX est introuvable.")
             return
         self.reopen_action.setEnabled(False)
-        self.open_document(path)
+        if not self.reattach_after_minimize(path):
+            self.open_document(path)
+
+    def reattach_after_minimize(self, path: Path) -> bool:
+        detached = self.detached_for_minimize
+        if detached is None or detached.path != path:
+            return False
+        self.detached_for_minimize = None
+        import pywintypes
+        import win32gui
+        import win32process
+
+        handle = detached.handle
+        try:
+            if (
+                not win32gui.IsWindow(handle)
+                or win32gui.GetParent(handle)
+                or win32gui.GetClassName(handle) != "OpusApp"
+                or win32process.GetWindowThreadProcessId(handle) != detached.owner
+                or not matches_word_title(win32gui.GetWindowText(handle), path.stem)
+            ):
+                return False
+        except pywintypes.error:
+            return False
+        self.path = path
+        self.timer.start()
+        self.attach(handle)
+        return True
 
     @staticmethod
     def windows(*, visible_only: bool) -> list[tuple[int, str, str]]:
@@ -136,11 +173,19 @@ class NativeWordPane(QWidget):
         except (OSError, ImportError, pywintypes.error):
             self.fail("Impossible d’ouvrir Word Desktop.")
             return
+        self.open_paused_at = None
         self.deadline = time.monotonic() + 60
         status(self.message, "Ouverture de Word Desktop…")
         self.timer.start()
 
     def poll(self) -> None:
+        if self.handle is None and self.window().isMinimized():
+            if self.open_paused_at is None:
+                self.open_paused_at = time.monotonic()
+            return
+        if self.open_paused_at is not None:
+            self.deadline += time.monotonic() - self.open_paused_at
+            self.open_paused_at = None
         import win32gui
 
         if self.handle is not None:
@@ -223,14 +268,16 @@ class NativeWordPane(QWidget):
     def detach_command(self) -> None:
         self.detach()
 
-    def detach(self) -> bool:
+    def detach(self, *, for_minimize: bool = False) -> bool:
         if self.handle is None:
             return not self.busy()
         import pywintypes
         import win32con
         import win32gui
+        import win32process
 
         handle = self.handle
+        detached: DetachedWord | None = None
         try:
             if win32gui.IsWindow(handle):
                 if self.path is None or not matches_word_title(
@@ -238,6 +285,10 @@ class NativeWordPane(QWidget):
                 ):
                     status(self.message, "Identité de Word incertaine. Fermez Word normalement.")
                     return False
+                if for_minimize:
+                    detached = DetachedWord(
+                        self.path, handle, win32process.GetWindowThreadProcessId(handle)
+                    )
                 if self.foreign is not None:
                     self.foreign.setParent(None)
                 win32gui.SetParent(handle, 0)
@@ -264,8 +315,19 @@ class NativeWordPane(QWidget):
             status(self.message, "Détachement refusé. Ne forcez pas la fermeture.", "error")
             return False
         self.clear_container()
-        status(self.message, "Word détaché. Enregistrez puis fermez le document dans Word.")
-        self.released.emit()
+        self.detached_for_minimize = detached
+        if detached:
+            status(
+                self.message,
+                "Word est resté ouvert à part. "
+                "Cliquez sur « Rouvrir dans Word » pour le réintégrer.",
+            )
+        else:
+            status(self.message, "Word détaché. Enregistrez puis fermez le document dans Word.")
+        if for_minimize:
+            QTimer.singleShot(0, self, self.released.emit)
+        else:
+            self.released.emit()
         return True
 
     def clear_container(self) -> None:

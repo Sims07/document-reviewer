@@ -1,5 +1,6 @@
 import logging
 import sqlite3
+import sys
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -98,6 +99,63 @@ def test_minimize_restore_does_not_close_or_change_documents(workspace, caplog, 
     ]
     assert workspace.document is document
     assert {key: pane.page for key, pane in workspace.sources.items()} == web_pages
+
+
+@pytest.mark.parametrize("detachable", [True, False])
+def test_minimize_state_protects_the_embedded_window(workspace, qtbot, monkeypatch, detachable):
+    workspace.show()
+    attached = True
+    calls: list[bool] = []
+
+    def detach(*, for_minimize=False):
+        nonlocal attached
+        calls.append(for_minimize)
+        attached = not detachable
+        return detachable
+
+    monkeypatch.setattr(workspace.document, "attached", lambda: attached)
+    monkeypatch.setattr(workspace.document, "detach", detach)
+    try:
+        workspace.showMinimized()
+        qtbot.waitUntil(lambda: bool(calls) and workspace.isMinimized() == detachable)
+        assert calls == [True]
+        assert workspace.isVisible()
+        if not detachable:
+            assert "Réduction annulée" in workspace.message.text()
+    finally:
+        attached = False
+        workspace.showNormal()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Native Windows caption command")
+@pytest.mark.parametrize("detachable", [True, False])
+def test_windows_caption_detaches_before_minimizing(workspace, qtbot, monkeypatch, detachable):
+    import win32con
+    import win32gui
+
+    workspace.show()
+    qtbot.waitUntil(workspace.isVisible)
+    attached = True
+    states: list[tuple[bool, bool]] = []
+
+    def detach(*, for_minimize=False):
+        nonlocal attached
+        states.append((for_minimize, workspace.isMinimized()))
+        attached = not detachable
+        return detachable
+
+    monkeypatch.setattr(workspace.document, "attached", lambda: attached)
+    monkeypatch.setattr(workspace.document, "detach", detach)
+    try:
+        win32gui.PostMessage(
+            int(workspace.winId()), win32con.WM_SYSCOMMAND, win32con.SC_MINIMIZE, 0
+        )
+        qtbot.waitUntil(lambda: bool(states) and workspace.isMinimized() == detachable)
+        assert states == [(True, False)]
+        assert workspace.isVisible()
+    finally:
+        attached = False
+        workspace.showNormal()
 
 
 def test_native_splitters_and_profiles(workspace):

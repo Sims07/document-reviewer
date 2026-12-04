@@ -24,6 +24,14 @@ Une modification du contenu reste une nouvelle révision ; les ancrages locaux
 anciens restent soumis à vérification. Les commentaires Word sont lus depuis
 le fichier original enregistré.
 
+Une réduction avec Word intégré détache la fenêtre native sans fermer ni
+enregistrer le document. Le bouton système Windows est traité avant que Qt
+masque son conteneur natif ; une transition de fenêtre donne un filet de sécurité
+aux autres chemins de réduction. En cas d’échec, Document Reviewer reste visible.
+Une ouverture différée attend le retour de la fenêtre. La réintégration est
+explicite et ne réutilise que la fenêtre détachée de ce DAL et du même processus,
+sans recherche approximative ni enregistrement du handle sur disque.
+
 ## Recette
 
 Sur Windows autorisé, ouvrir un DOCX synthétique avec des champs usuels puis

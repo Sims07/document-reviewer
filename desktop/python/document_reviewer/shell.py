@@ -4,8 +4,17 @@ import sys
 from functools import partial
 from pathlib import Path
 from uuid import UUID
+from weakref import ref
 
-from PySide6.QtCore import QEvent, QObject, QSignalBlocker, QSize, QStandardPaths, Qt, QTimer
+from PySide6.QtCore import (
+    QEvent,
+    QObject,
+    QSignalBlocker,
+    QSize,
+    QStandardPaths,
+    Qt,
+    QTimer,
+)
 from PySide6.QtGui import (
     QAction,
     QCloseEvent,
@@ -225,6 +234,7 @@ class Workspace(QMainWindow):
         self.statusBar().addWidget(self.message)
         self._update_actions()
         self._restore_selection()
+        self._native_minimize_hook = _install_windows_minimize_hook(self)
 
     def reopen_word(self) -> None:
         if self.current_id is not None:
@@ -674,6 +684,21 @@ class Workspace(QMainWindow):
                 "error",
             )
 
+    def _detach_word_for_minimize(self) -> bool:
+        if self.document.detach(for_minimize=True):
+            LOG.info("word_detached_for_minimize")
+            return True
+        LOG.warning("word_minimize_blocked")
+        status(
+            self.message, "Réduction annulée. Détachez Word avant de réduire la fenêtre.", "error"
+        )
+        return False
+
+    def _protect_minimized_window(self, previous: Qt.WindowState) -> None:
+        # Some Windows paths (e.g. taskbar/workspace controls) do not send SC_MINIMIZE.
+        if self.isMinimized() and self.document.attached() and not self._detach_word_for_minimize():
+            self.setWindowState(previous & ~Qt.WindowState.WindowMinimized)
+
     def _logged_word_state(self) -> str:
         if self.document.attached():
             return "attached"
@@ -688,6 +713,9 @@ class Workspace(QMainWindow):
                     "minimized" if self.isMinimized() else "restored",
                     self._logged_word_state(),
                 )
+                if self.isMinimized() and self.document.attached():
+                    previous = event.oldState()
+                    QTimer.singleShot(0, self, partial(self._protect_minimized_window, previous))
         super().changeEvent(event)
 
     def closeEvent(self, event: QCloseEvent) -> None:
@@ -699,3 +727,44 @@ class Workspace(QMainWindow):
         super().closeEvent(event)
         if event.isAccepted():
             LOG.info("window_close_accepted word=%s", self._logged_word_state())
+
+
+def _install_windows_minimize_hook(workspace: Workspace) -> object | None:
+    """Subclass only our own Win32 window, before the original Qt procedure."""
+    if sys.platform != "win32":
+        return None
+    from ctypes import WINFUNCTYPE, c_size_t, c_ssize_t, windll
+    from ctypes.wintypes import BOOL, HWND, LPARAM, UINT, WPARAM
+
+    import win32con
+
+    proc_type = WINFUNCTYPE(c_ssize_t, HWND, UINT, WPARAM, LPARAM, c_size_t, c_size_t)
+    controls = windll.comctl32
+    install = controls.SetWindowSubclass
+    install.argtypes = [HWND, proc_type, c_size_t, c_size_t]
+    install.restype = BOOL
+    remove = controls.RemoveWindowSubclass
+    remove.argtypes = [HWND, proc_type, c_size_t]
+    remove.restype = BOOL
+    dispatch = controls.DefSubclassProc
+    dispatch.argtypes = [HWND, UINT, WPARAM, LPARAM]
+    dispatch.restype = c_ssize_t
+    owner = ref(workspace)
+
+    def intercept(hwnd: int, message: int, wparam: int, lparam: int, slot: int, data: int) -> int:
+        del data
+        if message == win32con.WM_NCDESTROY:
+            remove(hwnd, hook, slot)
+        elif message == win32con.WM_SYSCOMMAND and wparam & 0xFFF0 == win32con.SC_MINIMIZE:
+            window = owner()
+            if window is not None and window.document.attached():
+                if not window._detach_word_for_minimize():
+                    return 0
+        return int(dispatch(hwnd, message, wparam, lparam))
+
+    hook = proc_type(intercept)
+    if not install(int(workspace.winId()), hook, 1, 0):
+        LOG.warning("word_minimize_hook_unavailable")
+        return None
+    # The native callback has no reference count; keep it alive as long as the window.
+    return hook
