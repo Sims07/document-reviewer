@@ -360,9 +360,7 @@ class Workspace(QMainWindow):
             panel.set_zoom(100, persist=False)
         status(self.message, "Préférences d’affichage réinitialisées.", "success")
 
-    def _saved_word_findings(
-        self, campaign_id: CampaignId, dal_id: DalId
-    ) -> list[ReviewFinding]:
+    def _saved_word_findings(self, campaign_id: CampaignId, dal_id: DalId) -> list[ReviewFinding]:
         item = next(
             (item for item in self.campaigns.dashboard(campaign_id) if item.dal_id == dal_id),
             None,

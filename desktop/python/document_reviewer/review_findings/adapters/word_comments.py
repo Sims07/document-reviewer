@@ -119,7 +119,8 @@ def read_word_comments(
             text, priority = _comment_text(comment)
             start, end = starts.get(identifier), ends.get(identifier)
             excerpt = (
-                body[start:end][:5000] if start is not None and end is not None and end >= start
+                body[start:end][:5000]
+                if start is not None and end is not None and end >= start
                 else None
             )
             anchor = DocumentAnchor(revision_id, excerpt=excerpt or None, logical_position=start)
@@ -148,7 +149,13 @@ def read_word_comments(
     except WordCommentsError:
         raise
     except (
-        OSError, KeyError, BadZipFile, ParseError, DefusedXmlException, ValueError, RuntimeError
+        OSError,
+        KeyError,
+        BadZipFile,
+        ParseError,
+        DefusedXmlException,
+        ValueError,
+        RuntimeError,
     ) as error:
         raise WordCommentsError(
             "Commentaires Word illisibles. Enregistrez puis fermez Word et réessayez."

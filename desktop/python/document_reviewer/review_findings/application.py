@@ -191,9 +191,7 @@ class ReviewFindings:
         ):
             sheet = build_reading_sheet(findings, source_filename=source_filename)
             path = writer.write(sheet, target, overwrite=overwrite)
-            exports.append(
-                ReadingSheetExport(str(path), campaign_id, dal_id, len(findings))
-            )
+            exports.append(ReadingSheetExport(str(path), campaign_id, dal_id, len(findings)))
         return exports
 
 

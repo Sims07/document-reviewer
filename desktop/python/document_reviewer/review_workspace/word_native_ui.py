@@ -57,8 +57,8 @@ class NativeWordPane(QWidget):
         self.path: Path | None = None
         self.previous: set[int] = set()
         self.deadline = 0.0
-        self.style = 0
-        self.ex_style = 0
+        self.original_style = 0
+        self.original_ex_style = 0
         self.restore_placement: Callable[[], None] | None = None
         self.message = QLabel("Word natif expérimental : copie locale du DAL.")
         self.message.setWordWrap(True)
@@ -160,8 +160,8 @@ class NativeWordPane(QWidget):
         import win32gui
 
         try:
-            self.style = int(win32gui.GetWindowLong(handle, win32con.GWL_STYLE))
-            self.ex_style = int(win32gui.GetWindowLong(handle, win32con.GWL_EXSTYLE))
+            self.original_style = int(win32gui.GetWindowLong(handle, win32con.GWL_STYLE))
+            self.original_ex_style = int(win32gui.GetWindowLong(handle, win32con.GWL_EXSTYLE))
             placement = win32gui.GetWindowPlacement(handle)
 
             def restore() -> None:
@@ -224,8 +224,8 @@ class NativeWordPane(QWidget):
                 if self.foreign is not None:
                     self.foreign.setParent(None)
                 win32gui.SetParent(handle, 0)
-                win32gui.SetWindowLong(handle, win32con.GWL_STYLE, self.style)
-                win32gui.SetWindowLong(handle, win32con.GWL_EXSTYLE, self.ex_style)
+                win32gui.SetWindowLong(handle, win32con.GWL_STYLE, self.original_style)
+                win32gui.SetWindowLong(handle, win32con.GWL_EXSTYLE, self.original_ex_style)
                 if self.restore_placement is not None:
                     self.restore_placement()
                 win32gui.SetWindowPos(
