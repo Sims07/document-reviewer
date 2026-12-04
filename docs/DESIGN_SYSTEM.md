@@ -6,7 +6,9 @@ Le module `design_system.py` installe le thème clair Fusion et les styles parta
 
 ### Tableau de bord des campagnes
 
-Le nom du DAL utilise la largeur restante du tableau ; les autres colonnes sont redimensionnables. Les lignes alternées, le focus et la sélection sont partagés par le Design System. Le menu de gestion regroupe les créations et opérations administratives. L’ouverture du DAL est l’action principale, disponible également par activation clavier de la ligne. Les noms complets sont accessibles par infobulle. Le suivi indique le nombre de DAL terminés et le total.
+Le tableau de bord sépare le choix de la campagne, les compteurs d’avancement et la liste filtrable. Les compteurs « À traiter », « En cours » et « Terminé » et la barre d’avancement portent sur la campagne entière, même si la liste est filtrée. Le texte d’état vide précise si la campagne ne contient aucun DAL ou si la recherche n’a aucun résultat.
+
+Les badges du tableau associent pictogramme, couleur et libellé pour le statut du DAL, la présence du fichier et les références associées. La cellule conserve son texte pour le tri, le clavier et les technologies d’assistance. Le nom et le statut restent les premières colonnes ; quand la fenêtre rétrécit, le nom conserve une largeur utile et les colonnes secondaires défilent. Les noms complets sont accessibles par infobulle. Le menu de gestion regroupe les créations et opérations administratives. « Ouvrir le DAL » reste l’action principale, disponible aussi par activation clavier de la ligne.
 
 ### Barres compactes de relecture
 

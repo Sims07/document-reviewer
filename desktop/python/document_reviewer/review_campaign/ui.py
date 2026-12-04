@@ -22,9 +22,26 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..design_system import document_table, page_title, primary_button, status
+from ..design_system import (
+    DocumentTable,
+    StatusMetric,
+    VisualState,
+    dashboard_hint,
+    dashboard_surface,
+    document_table,
+    page_title,
+    primary_button,
+    set_cell_state,
+    status,
+)
 from .api import CampaignId, DalId, ProductId, ProductVersionId, ReviewStatus
 from .application import CampaignService
+
+_REVIEW_PRESENTATION = {
+    ReviewStatus.TODO: ("À traiter", VisualState.PENDING),
+    ReviewStatus.IN_PROGRESS: ("En cours", VisualState.PROGRESS),
+    ReviewStatus.DONE: ("Terminé", VisualState.SUCCESS),
+}
 
 
 class CampaignHome(QWidget):
@@ -42,7 +59,8 @@ class CampaignHome(QWidget):
         self.count_findings = count_findings
         self.current_campaign: CampaignId | None = None
         self.rows: dict[int, UUID] = {}
-        self.message = QLabel("Les données de relecture restent sur ce poste.")
+        self.message = dashboard_hint("Les données de relecture restent sur ce poste.")
+        self.message.setWordWrap(True)
         self.product = QComboBox()
         self.product.setAccessibleName("Produit")
         self.version = QComboBox()
@@ -52,23 +70,38 @@ class CampaignHome(QWidget):
         self.search = QLineEdit()
         self.search.setPlaceholderText("Rechercher un DAL…")
         self.search.setAccessibleName("Rechercher un DAL")
+        self.search.setClearButtonEnabled(True)
+        self.search.setProperty("dashboardControl", True)
         self.filter = QComboBox()
         self.filter.setAccessibleName("Filtrer par statut")
         self.filter.addItem("Tous les statuts", "")
-        for value, label in (
-            (ReviewStatus.TODO, "À traiter"),
-            (ReviewStatus.IN_PROGRESS, "En cours"),
-            (ReviewStatus.DONE, "Terminé"),
-        ):
+        for value, (label, _) in _REVIEW_PRESENTATION.items():
             self.filter.addItem(label, value.value)
+        for combo in (self.product, self.version, self.campaign, self.filter):
+            combo.setProperty("dashboardControl", True)
+            combo.setSizeAdjustPolicy(
+                QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+            )
+            combo.setMinimumContentsLength(12)
         self.progress = QProgressBar()
+        self.progress.setProperty("dashboardProgress", True)
+        self.progress.setTextVisible(False)
         self.progress.setAccessibleName("Avancement de la campagne")
-        self.stats = QLabel()
-        self.table = QTableWidget(0, 8)
+        self.stats = dashboard_hint()
+        self.stats.setWordWrap(True)
+        self.completion = QLabel()
+        self.completion.setProperty("heading", True)
+        self.metrics = {
+            value: StatusMetric(label, tone)
+            for value, (label, tone) in _REVIEW_PRESENTATION.items()
+        }
+        self.empty_state = dashboard_hint()
+        self.empty_state.setWordWrap(True)
+        self.table = DocumentTable(0, 8)
         self.table.setHorizontalHeaderLabels(
             [
                 "DAL",
-                "Version du document",
+                "Version DAL",
                 "Fichier",
                 "Statut",
                 "MegaOPEX",
@@ -96,34 +129,61 @@ class CampaignHome(QWidget):
         self.import_files = QPushButton("Importer des DAL…")
         self.import_folder = QPushButton("Importer un dossier…")
         self.export_campaign_button = QPushButton("Exporter les FDL…")
-        controls.addWidget(management)
-        controls.addStretch(1)
+        controls.addWidget(self.search, 1)
+        controls.addWidget(self.filter)
         for button in (self.import_files, self.import_folder, self.export_campaign_button):
             controls.addWidget(button)
-        selectors = QHBoxLayout()
-        for label, control in (
-            ("Produit", self.product),
-            ("Version produit", self.version),
-            ("Campagne", self.campaign),
+
+        header = QHBoxLayout()
+        heading = QVBoxLayout()
+        heading.setSpacing(2)
+        heading.addWidget(page_title("Campagnes de relecture"))
+        heading.addWidget(dashboard_hint("Retrouvez vos DAL et suivez leur avancement."))
+        header.addLayout(heading, 1)
+        header.addWidget(management, alignment=Qt.AlignmentFlag.AlignTop)
+
+        selection = dashboard_surface()
+        selectors = QHBoxLayout(selection)
+        selectors.setContentsMargins(12, 8, 12, 9)
+        selectors.setSpacing(14)
+        for caption, control, weight in (
+            ("Produit", self.product, 2),
+            ("Version produit", self.version, 1),
+            ("Campagne", self.campaign, 2),
         ):
-            selectors.addWidget(QLabel(label))
-            selectors.addWidget(control, 1)
-        filters = QHBoxLayout()
-        filters.addWidget(self.search, 1)
-        filters.addWidget(self.filter)
+            field = QVBoxLayout()
+            field.setSpacing(3)
+            field_label = dashboard_hint(caption)
+            field_label.setBuddy(control)
+            field.addWidget(field_label)
+            field.addWidget(control)
+            selectors.addLayout(field, weight)
+
+        overview = QHBoxLayout()
+        overview.setSpacing(8)
+        for metric in self.metrics.values():
+            overview.addWidget(metric, 1)
+        progress_panel = dashboard_surface()
+        progress_layout = QVBoxLayout(progress_panel)
+        progress_layout.setContentsMargins(12, 8, 12, 8)
+        progress_layout.setSpacing(4)
+        progress_layout.addWidget(self.completion)
+        progress_layout.addWidget(self.progress)
+        progress_layout.addWidget(self.stats)
+        overview.addWidget(progress_panel, 2)
+
         self.open_button = primary_button("Ouvrir le DAL")
         self.open_button.setDefault(True)
         self.open_button.setEnabled(False)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 16, 16, 12)
-        layout.setSpacing(10)
-        layout.addWidget(page_title("Campagnes de relecture"))
-        layout.addLayout(selectors)
+        layout.setContentsMargins(18, 14, 18, 12)
+        layout.setSpacing(9)
+        layout.addLayout(header)
+        layout.addWidget(selection)
+        layout.addLayout(overview)
         layout.addLayout(controls)
-        layout.addWidget(self.stats)
-        layout.addWidget(self.progress)
-        layout.addLayout(filters)
+        layout.addWidget(self.empty_state)
         layout.addWidget(self.table, 1)
         footer = QHBoxLayout()
         footer.addWidget(self.message, 1)
@@ -337,8 +397,9 @@ class CampaignHome(QWidget):
             self.table.setRowCount(0)
             self.open_button.setEnabled(False)
             self.export_campaign_button.setEnabled(False)
-            self.progress.setValue(0)
-            self.stats.setText("Créez un produit, une version et une campagne pour commencer.")
+            self._update_overview(0, 0, 0, 0)
+            self.empty_state.setText("Créez un produit, une version et une campagne.")
+            self.empty_state.show()
             return
         self.export_campaign_button.setEnabled(True)
         data = self.service.dashboard(self.current_campaign)
@@ -362,17 +423,30 @@ class CampaignHome(QWidget):
             values = [
                 item.name,
                 item.document_version or "—",
-                "Disponible" if item.source_available else "Manquant ou déplacé",
-                self._status_label(item.status),
+                "Disponible" if item.source_available else "Introuvable",
+                _REVIEW_PRESENTATION[item.status][0],
                 "Associée" if item.has_megaopex_reference else "À associer",
                 "Associée" if item.has_confluence_reference else "À associer",
                 str(count) if count is not None else "Indisponible",
                 item.last_modified.astimezone().strftime("%d/%m/%Y %H:%M"),
             ]
+            markers = {
+                2: VisualState.SUCCESS if item.source_available else VisualState.WARNING,
+                3: _REVIEW_PRESENTATION[item.status][1],
+                4: VisualState.SUCCESS if item.has_megaopex_reference else VisualState.PENDING,
+                5: VisualState.SUCCESS if item.has_confluence_reference else VisualState.PENDING,
+            }
             for column, value in enumerate(values):
                 cell = QTableWidgetItem(value)
+                if column in markers:
+                    set_cell_state(cell, markers[column])
                 cell.setData(Qt.ItemDataRole.UserRole, str(item.item_id))
-                cell.setToolTip(value)
+                tooltip = (
+                    "Fichier manquant ou déplacé"
+                    if column == 2 and not item.source_available
+                    else value
+                )
+                cell.setToolTip(tooltip)
                 self.table.setItem(row, column, cell)
         self.table.setSortingEnabled(True)
         total = len(data)
@@ -380,13 +454,23 @@ class CampaignHome(QWidget):
         todo = sum(item.status is ReviewStatus.TODO for item in data)
         working = total - todo - done
         linked = sum(item.has_megaopex_reference and item.has_confluence_reference for item in data)
-        self.progress.setFormat(f"{done}/{total} DAL terminés · %p %")
-        self.progress.setValue(round(done * 100 / total) if total else 0)
-        self.stats.setText(
-            f"{total} DAL · {todo} à traiter · {working} en cours · {done} terminés · "
-            f"{linked} avec les deux références associées"
-        )
+        self._update_overview(todo, working, done, linked)
+        if not total:
+            self.empty_state.setText("Aucun DAL dans cette campagne. Importez des documents.")
+        elif not visible:
+            self.empty_state.setText("Aucun DAL ne correspond à la recherche ou au statut choisi.")
+        self.empty_state.setVisible(not visible)
         self._selection_changed()
+
+    def _update_overview(self, todo: int, working: int, done: int, linked: int) -> None:
+        self.metrics[ReviewStatus.TODO].set_count(todo)
+        self.metrics[ReviewStatus.IN_PROGRESS].set_count(working)
+        self.metrics[ReviewStatus.DONE].set_count(done)
+        total = todo + working + done
+        self.completion.setText(f"{done} / {total} terminés")
+        self.progress.setValue(round(done * 100 / total) if total else 0)
+        self.progress.setAccessibleDescription(self.completion.text())
+        self.stats.setText(f"{total} DAL · {linked} avec les deux références associées")
 
     def _selection_changed(self) -> None:
         self.open_button.setEnabled(bool(self.table.selectedItems()))
@@ -402,14 +486,6 @@ class CampaignHome(QWidget):
         item_id = selected[0].data(Qt.ItemDataRole.UserRole)
         if item_id:
             self.open_item.emit(UUID(item_id))
-
-    @staticmethod
-    def _status_label(value: ReviewStatus) -> str:
-        return {
-            ReviewStatus.TODO: "À traiter",
-            ReviewStatus.IN_PROGRESS: "En cours",
-            ReviewStatus.DONE: "Terminé",
-        }[value]
 
     def _error(self, message: str) -> None:
         status(self.message, message, "error")
