@@ -36,7 +36,7 @@ def create_sample(path: Path) -> None:
         ),
         "word/document.xml": (
             f'<w:document xmlns:w="{WORD_NS}"><w:body>'
-            '<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>DAL fictif - test Word OLE</w:t>'
+            '<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>DAL fictif - test Word natif</w:t>'
             '</w:r></w:p><w:p><w:r><w:t>Selectionnez cette phrase pour ajouter '
             'un commentaire de test.</w:t></w:r></w:p>'
             '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr>'
@@ -90,11 +90,10 @@ def main() -> int:
         QHBoxLayout,
         QLabel,
         QPushButton,
+        QSplitter,
         QVBoxLayout,
         QWidget,
     )
-
-    from document_reviewer import design_system as ds
 
     def windows() -> list[tuple[int, str, str]]:
         result: list[tuple[int, str, str]] = []
@@ -136,7 +135,7 @@ def main() -> int:
             root.addWidget(self.status)
             bar = QHBoxLayout()
             root.addLayout(bar)
-            self.open_button = ds.primary_button("Ouvrir Word et integrer")
+            self.open_button = QPushButton("Ouvrir Word et integrer")
             self.open_button.clicked.connect(self.open_word)
             bar.addWidget(self.open_button)
             self.detach_button = QPushButton("Detacher Word")
@@ -146,7 +145,8 @@ def main() -> int:
             check = QPushButton("Verifier les commentaires enregistres")
             check.clicked.connect(self.verify)
             bar.addWidget(check)
-            self.split = ds.splitter(Qt.Orientation.Horizontal)
+            self.split = QSplitter(Qt.Orientation.Horizontal)
+            self.split.setChildrenCollapsible(False)
             root.addWidget(self.split, 1)
             self.host = QWidget()
             self.host_layout = QVBoxLayout(self.host)
@@ -157,7 +157,7 @@ def main() -> int:
             self.split.addWidget(self.host)
             other = QWidget()
             other_layout = QVBoxLayout(other)
-            other_layout.addWidget(ds.heading("Referentiel fictif"))
+            other_layout.addWidget(QLabel("Referentiel fictif"))
             other_layout.addWidget(QLabel("Testez le ruban Revision, Ctrl+Alt+M, puis Ctrl+S."))
             focus_button = QPushButton("Tester le retour du focus")
             other_layout.addWidget(focus_button)
@@ -173,7 +173,9 @@ def main() -> int:
             self.timer.timeout.connect(self.poll)
 
         def say(self, message: str, state: str = "") -> None:
-            ds.status(self.status, message, state)
+            prefix = {"error": "Erreur : ", "success": "OK : "}.get(state, "")
+            self.status.setText(prefix + message)
+            self.status.setAccessibleDescription(prefix + message)
 
         def open_word(self) -> None:
             before = windows()
@@ -315,10 +317,16 @@ def main() -> int:
                 event.ignore()
 
     app = QApplication(sys.argv)
-    ds.install(app)
     probe = Probe()
     probe.show()
-    return app.exec()
+    smoke = "--smoke" in sys.argv
+    if smoke:
+        QTimer.singleShot(0, probe.close)
+    result = app.exec()
+    if smoke:
+        probe.sample.unlink()
+        probe.sample.parent.rmdir()
+    return result
 
 
 if __name__ == "__main__":
