@@ -2,9 +2,29 @@
 
 from collections.abc import Callable
 from enum import StrEnum
+from functools import lru_cache
 
-from PySide6.QtCore import QModelIndex, QPersistentModelIndex, QPointF, QRectF, QSize, Qt
-from PySide6.QtGui import QAction, QColor, QFont, QKeyEvent, QPainter, QPen, QPixmap, QResizeEvent
+from PySide6.QtCore import (
+    QByteArray,
+    QModelIndex,
+    QPersistentModelIndex,
+    QPointF,
+    QRectF,
+    QSize,
+    Qt,
+)
+from PySide6.QtGui import (
+    QAction,
+    QColor,
+    QFont,
+    QIcon,
+    QKeyEvent,
+    QPainter,
+    QPen,
+    QPixmap,
+    QResizeEvent,
+)
+from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
     QApplication,
     QFrame,
@@ -87,6 +107,29 @@ QProgressBar[dashboardProgress="true"] {
     background: #e5ecf6; border: 0; border-radius: 4px; min-height: 7px; max-height: 7px;
 }
 QProgressBar[dashboardProgress="true"]::chunk { background: #2459a6; border-radius: 4px; }
+QLabel[reviewTitle="true"] { font-size: 19px; font-weight: bold; }
+QSplitter[reviewSplitter="true"]::handle { background: #d3deec; }
+QSplitter[reviewSplitter="true"]::handle:hover { background: #a4b9d5; }
+QSplitter[reviewSplitter="true"]::handle:focus { background: #184aa1; }
+QWidget[reviewPane="true"] { background: white; }
+QWidget[reviewToolbar="true"] { background: #f1f5fa; border-radius: 6px; }
+QWidget[reviewToolbar="true"] QLabel { background: transparent; }
+QToolButton[reviewCommand="true"] {
+    background: transparent; border: 1px solid transparent; border-radius: 6px;
+    min-width: 24px; min-height: 24px; padding: 2px 4px;
+}
+QToolButton[reviewCommand="true"]:hover, QToolButton[reviewCommand="true"]:checked {
+    background: #e0eafb; color: #17243b;
+}
+QToolButton[reviewCommand="true"]:focus { border: 1px solid #184aa1; }
+QToolButton[reviewCommand="true"]:disabled { background: transparent; color: #657187; }
+QToolButton[reviewAccent="true"] {
+    background: #e3edff; color: #184581; font-weight: bold; padding: 2px 7px;
+}
+QToolButton[reviewAccent="true"]:hover { background: #d3e2f9; }
+QLabel[reviewFeedback="true"] { color: #475b73; background: #f1f5fa; padding: 3px 8px; }
+QLabel[reviewFeedback="true"][state="error"] { color: #8b3229; background: #fce9e5; }
+QLabel[reviewFeedback="true"][state="success"] { color: #125b40; background: #e0f3e8; }
 """
 
 
@@ -322,18 +365,94 @@ class AccessibleSplitter(QSplitter):
         return SplitterHandle(self.orientation(), self)
 
 
-def splitter(orientation: Qt.Orientation) -> QSplitter:
+def splitter(orientation: Qt.Orientation, *, review: bool = False) -> QSplitter:
     widget = AccessibleSplitter(orientation)
+    widget.setProperty("reviewSplitter", review)
     widget.setChildrenCollapsible(False)
     widget.setHandleWidth(7)
     return widget
 
 
+class ToolbarGlyph(StrEnum):
+    MORE = "more"
+    BACK = "back"
+    PREVIOUS = "previous"
+    NEXT = "next"
+    ADDRESS = "address"
+    RELOAD = "reload"
+    EXPAND = "expand"
+    DETACH = "detach"
+    BOOKMARK = "bookmark"
+    NOTES = "notes"
+    DONE = "done"
+
+
+_GLYPH_PATHS = {
+    ToolbarGlyph.MORE: "M3 8h.1 M8 8h.1 M13 8h.1",
+    ToolbarGlyph.BACK: "M7 3 2 8l5 5 M2 8h12",
+    ToolbarGlyph.PREVIOUS: "M10 3 5 8l5 5",
+    ToolbarGlyph.NEXT: "m6 3 5 5-5 5",
+    ToolbarGlyph.ADDRESS: "m6 10 4-4 M5 12l-1 1a2.1 2.1 0 0 1-3-3l3-3"
+    " M11 4l1-1a2.1 2.1 0 0 1 3 3l-3 3",
+    ToolbarGlyph.RELOAD: "M13 6a5.4 5.4 0 1 0 .1 4.1 M13 2.5V6H9.5",
+    ToolbarGlyph.EXPAND: "M2 6V2h4 M10 2h4v4 M14 10v4h-4 M6 14H2v-4",
+    ToolbarGlyph.DETACH: "M8 3H3v10h10V8 M9 2h5v5 M14 2 7 9",
+    ToolbarGlyph.BOOKMARK: "M4 2h8v12l-4-3-4 3z",
+    ToolbarGlyph.NOTES: "M2 3h12v8H7l-4 3v-3H2z M5 6h6 M5 8h4",
+    ToolbarGlyph.DONE: "m3 8 3 3 7-7",
+}
+
+
+@lru_cache(maxsize=32)
+def toolbar_icon(glyph: ToolbarGlyph) -> QIcon:
+    icon = QIcon()
+    for mode, color in ((QIcon.Mode.Normal, "#2a4262"), (QIcon.Mode.Disabled, "#657187")):
+        path = _GLYPH_PATHS[glyph]
+        stroke = "2.6" if glyph is ToolbarGlyph.MORE else "1.65"
+        svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">'
+            f'<path d="{path}" fill="none" stroke="{color}" stroke-width="{stroke}" '
+            'stroke-linecap="round" stroke-linejoin="round"/></svg>'
+        )
+        renderer = QSvgRenderer(QByteArray(svg.encode("ascii")))
+        for ratio in (1, 2):
+            pixmap = QPixmap(16 * ratio, 16 * ratio)
+            pixmap.fill(Qt.GlobalColor.transparent)
+            pixmap.setDevicePixelRatio(ratio)
+            painter = QPainter(pixmap)
+            renderer.render(painter)
+            painter.end()
+            icon.addPixmap(pixmap, mode)
+    return icon
+
+
+class ReviewFeedback(QLabel):
+    """Deduplicate routine messages already shown by the toolbar badge."""
+
+    def __init__(self, text: str, *, quiet: frozenset[str] = frozenset()) -> None:
+        super().__init__()
+        self.quiet = quiet
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self.setWordWrap(True)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.setProperty("reviewFeedback", True)
+        self.setText(text)
+
+    def setText(self, text: str) -> None:
+        super().setText(text)
+        self.setToolTip(text)
+        self.setVisible(bool(text) and text not in self.quiet)
+
+
 class CompactToolbar(QWidget):
     """Single-line toolbar with the same actions available in a keyboard-accessible menu."""
 
-    def __init__(self, title: str, actions_label: str = "Autres actions") -> None:
+    def __init__(
+        self, title: str, actions_label: str = "Autres actions", *, review: bool = False
+    ) -> None:
         super().__init__()
+        self.review = review
+        self.setProperty("reviewToolbar", review)
         self.title = heading(title)
         self.title.setTextFormat(Qt.TextFormat.PlainText)
         self.title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
@@ -341,10 +460,28 @@ class CompactToolbar(QWidget):
         self.row.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
         self.row.setContentsMargins(0, 0, 0, 0)
         self.row.setSpacing(3)
-        self.row.addWidget(self.title, 1)
+        self.badge = QLabel(self)
+        self.badge.setTextFormat(Qt.TextFormat.PlainText)
+        self.badge.hide()
+        if review:
+            self.title.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
+            self.row.setContentsMargins(8, 2, 4, 2)
+            leading = QHBoxLayout()
+            leading.setSpacing(6)
+            leading.addWidget(self.title)
+            leading.addWidget(self.badge, alignment=Qt.AlignmentFlag.AlignVCenter)
+            leading.addStretch(1)
+            self.row.addLayout(leading, 1)
+        else:
+            self.row.addWidget(self.title, 1)
         self.menu = QMenu(self)
         self.more = QToolButton()
         self.more.setText("⋯")
+        if review:
+            self.more.setProperty("reviewCommand", True)
+            self.more.setIcon(toolbar_icon(ToolbarGlyph.MORE))
+            self.more.setIconSize(QSize(16, 16))
+            self.more.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
         self.more.setAccessibleName(actions_label)
         self.more.setToolTip(actions_label)
         self.more.setMenu(self.menu)
@@ -362,13 +499,27 @@ class CompactToolbar(QWidget):
         symbol: str = "",
         *,
         follow_label: bool = False,
+        glyph: ToolbarGlyph | None = None,
+        emphasis: bool = False,
     ) -> QAction:
         action = QAction(label, self)
         action.triggered.connect(lambda: callback())
-        if symbol:
+        if glyph is not None:
+            action.setIcon(toolbar_icon(glyph))
+        if symbol or glyph is not None:
             button = QToolButton()
             button.setDefaultAction(action)
-            button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+            if self.review:
+                button.setProperty("reviewCommand", True)
+                button.setProperty("reviewAccent", emphasis)
+                button.setIconSize(QSize(16, 16))
+            button.setToolButtonStyle(
+                Qt.ToolButtonStyle.ToolButtonTextOnly
+                if glyph is None
+                else Qt.ToolButtonStyle.ToolButtonTextBesideIcon
+                if symbol or follow_label
+                else Qt.ToolButtonStyle.ToolButtonIconOnly
+            )
             button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
             self.row.insertWidget(self.row.count() - 1, button)
             self._actions.append((action, button))
@@ -389,6 +540,19 @@ class CompactToolbar(QWidget):
         menu_size = self.more.sizeHint()
         return QSize(menu_size.width() + self.row.spacing() + 85, menu_size.height())
 
+    def set_badge(self, label: str, tone: VisualState = VisualState.PENDING) -> None:
+        if self.badge.text() == label and self.badge.property("tone") == tone.value:
+            return
+        foreground, background = _STATE_COLORS[tone]
+        self.badge.setProperty("tone", tone.value)
+        self.badge.setText(label)
+        self.badge.setStyleSheet(
+            f"background: {background}; color: {foreground}; "
+            "border-radius: 8px; padding: 2px 6px; font-size: 11px;"
+        )
+        self.badge.setVisible(self.review and bool(label))
+        self._fit()
+
     def set_compact(self, compact: bool) -> None:
         self.compact = compact
         self._fit()
@@ -399,6 +563,10 @@ class CompactToolbar(QWidget):
 
     def _fit(self) -> None:
         reserve = min(115, self.title.fontMetrics().horizontalAdvance(self.title.text()) + 6)
+        if self.review:
+            if not self.badge.isHidden():
+                reserve += self.badge.sizeHint().width() + 6
+            reserve += self.row.contentsMargins().left() + self.row.contentsMargins().right()
         available = self.width() - self.more.sizeHint().width() - reserve - self.row.spacing()
         self.menu.clear()
         for action, button in self._actions:

@@ -35,8 +35,8 @@ class ReviewLayout(QWidget):
             (mode for mode in ReviewArrangement if mode.value == saved), ReviewArrangement.TRIPTYCH
         )
         self.maximized: str | None = None
-        self.horizontal = splitter(Qt.Orientation.Horizontal)
-        self.vertical = splitter(Qt.Orientation.Vertical)
+        self.horizontal = splitter(Qt.Orientation.Horizontal, review=True)
+        self.vertical = splitter(Qt.Orientation.Vertical, review=True)
         self.horizontal.addWidget(document)
         self.horizontal.addWidget(self.vertical)
         self.vertical.addWidget(megaopex)
