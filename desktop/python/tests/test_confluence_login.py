@@ -1,13 +1,17 @@
 import sys
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 from PySide6.QtCore import QUrl
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineScript
+from PySide6.QtWidgets import QDialog, QLineEdit, QWidget
 
+from document_reviewer.review_workspace import credential_store
 from document_reviewer.review_workspace.credential_store import WindowsConfluenceCredentialStore
-from document_reviewer.review_workspace.login_form import login_scope, login_script
+from document_reviewer.review_workspace.login_form import can_reuse_login, login_scope, login_script
 from document_reviewer.review_workspace.ports import CredentialStoreError, LoginScope, SourceLogin
+from document_reviewer.review_workspace.source_login_ui import SourceLoginControls
 
 
 def test_scope_keeps_https_host_port_and_path_but_not_sso_parameters() -> None:
@@ -26,7 +30,9 @@ def test_windows_vault_roundtrip_uses_local_persistence_and_handles_absence(monk
         winerror = 1168
 
     def write(entry: dict[str, object]) -> None:
-        stored[entry["TargetName"]] = entry
+        blob = entry["CredentialBlob"]
+        assert isinstance(blob, str)  # CredWrite b311 rejects bytes.
+        stored[entry["TargetName"]] = {**entry, "CredentialBlob": blob.encode("utf-16-le")}
         assert entry["Persist"] == 2
 
     def read(target: str, kind: int) -> object:
@@ -156,3 +162,118 @@ def test_login_script_never_fills_an_otp_field(qtbot, qapp) -> None:
     finally:
         with qtbot.waitSignal(page.destroyed, timeout=5000):
             page.deleteLater()
+
+
+def test_atlassian_alias_never_crosses_https_origin_or_application_path() -> None:
+    saved = LoginScope("https://login.example.invalid", "/wiki/login.action")
+    assert can_reuse_login(saved, LoginScope(saved.origin, "/wiki/dologin.action"))
+    assert not can_reuse_login(saved, LoginScope("https://other.example.invalid", saved.path))
+    assert not can_reuse_login(saved, LoginScope(saved.origin, "/other/dologin.action"))
+    assert not can_reuse_login(saved, LoginScope(saved.origin, "/wiki/edit.action"))
+
+
+@pytest.mark.parametrize(
+    ("action", "username", "should_fill"),
+    [
+        ("/wiki/dologin.action", "os_username", True),
+        ("/other/dologin.action", "os_username", False),
+        ("/wiki/dologin.action", "username", False),
+    ],
+)
+def test_atlassian_form_is_rechecked_after_address_changes(
+    qtbot, qapp, action, username, should_fill
+):
+    saved = LoginScope("https://login.example.invalid", "/wiki/login.action")
+    current = LoginScope(saved.origin, "/wiki/dologin.action")
+    page = QWebEnginePage(qapp)
+    html = (
+        f'<form method="post" action="{action}">'
+        f'<input type="text" name="{username}">'
+        '<input type="password" name="os_password"></form>'
+    )
+    try:
+        with qtbot.waitSignal(page.loadFinished, timeout=5000) as loaded:
+            page.setHtml(html, QUrl(current.origin + current.path + "?destination=synthetic"))
+        assert loaded.args == [True]
+        login = SourceLogin(saved, "synthetic-user", "synthetic-secret")
+        world = QWebEngineScript.ScriptWorldId.ApplicationWorld.value
+        assert _evaluate(qtbot, page, login_script(current, login), world) is should_fill
+    finally:
+        with qtbot.waitSignal(page.destroyed, timeout=5000):
+            page.deleteLater()
+
+
+@pytest.mark.parametrize("kept", [True, False])
+def test_save_confirmation_requires_readback_from_windows(qtbot, monkeypatch, kept):
+    owner = QWidget()
+    qtbot.addWidget(owner)
+    scope = LoginScope("https://login.example.invalid", "/wiki/login.action")
+    page = object()
+    written = []
+    notices = []
+    fills = []
+    warnings = []
+    vault = SimpleNamespace(save=written.append, load=lambda: written[-1] if kept else None)
+    controls = SourceLoginControls(owner, lambda: None, vault, lambda: notices.append(True))
+    monkeypatch.setattr(controls, "_active", lambda: (page, scope))
+    monkeypatch.setattr(controls, "_warning", warnings.append)
+    monkeypatch.setattr(controls, "fill", lambda: fills.append(True))
+
+    def accept(dialog):
+        username, password = dialog.findChildren(QLineEdit)
+        username.setText("synthetic-user")
+        password.setText("synthetic-secret")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(QDialog, "exec", accept)
+    controls._prompt_and_save(page, scope)
+    assert len(written) == 1
+    assert (not warnings) == kept
+    assert bool(notices) == bool(fills) == kept
+
+
+def test_prefill_distinguishes_empty_vault_from_different_address(qtbot, monkeypatch):
+    owner = QWidget()
+    qtbot.addWidget(owner)
+    scope = LoginScope("https://login.example.invalid", "/wiki/login.action")
+    wrong = SourceLogin(
+        LoginScope("https://other.example.invalid", scope.path),
+        "synthetic-user",
+        "synthetic-secret",
+    )
+    scripts = []
+    warnings = []
+    entries = [None, wrong]
+
+    def run(script, world, callback):
+        scripts.append(script)
+        callback(True)  # The current page contains a recognized password form.
+
+    page = SimpleNamespace(runJavaScript=run)
+    vault = SimpleNamespace(load=lambda: entries.pop(0))
+    controls = SourceLoginControls(owner, lambda: None, vault, lambda: None)
+    monkeypatch.setattr(controls, "_active", lambda: (page, scope))
+    monkeypatch.setattr(controls, "_warning", warnings.append)
+    controls.fill(interactive=True)
+    controls.fill(interactive=True)
+    assert "ne contient pas" in warnings[0]
+    assert "autre adresse" in warnings[1]
+    assert len(scripts) == 2  # Only the form probe; no injection on either attempt.
+    assert all("synthetic-secret" not in script for script in scripts)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Gestionnaire d’identification Windows requis")
+def test_real_windows_vault_roundtrip_uses_an_isolated_synthetic_entry(monkeypatch):
+    monkeypatch.setattr(credential_store, "_TARGET", f"Document Reviewer / test / {uuid4()}")
+    written = SourceLogin(
+        LoginScope("https://login.example.invalid", "/wiki/login.action"),
+        "identifiant-synthétique",
+        "phrase-synthétique-🔑",
+    )
+    try:
+        assert WindowsConfluenceCredentialStore().load() is None
+        WindowsConfluenceCredentialStore().save(written)
+        assert WindowsConfluenceCredentialStore().load() == written
+    finally:
+        WindowsConfluenceCredentialStore().forget()
+    assert WindowsConfluenceCredentialStore().load() is None

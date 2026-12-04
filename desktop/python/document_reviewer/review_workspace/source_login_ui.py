@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 from .browser import SourcePage
-from .login_form import login_scope, login_script
+from .login_form import can_reuse_login, login_scope, login_script
 from .ports import CredentialStoreError, LoginScope, SourceCredentialStore, SourceLogin
 
 
@@ -25,10 +25,12 @@ class SourceLoginControls:
         owner: QWidget,
         ready_page: Callable[[], SourcePage | None],
         store: SourceCredentialStore,
+        saved_notice: Callable[[], None],
     ) -> None:
         self.owner = owner
         self.ready_page = ready_page
         self.store = store
+        self.saved_notice = saved_notice
 
     def _active(self) -> tuple[SourcePage, LoginScope] | None:
         page = self.ready_page()
@@ -104,15 +106,19 @@ class SourceLoginControls:
             if self._active() != (page, scope):
                 self._warning("La page a changé. Rien n’a été enregistré.")
                 return
-            self.store.save(SourceLogin(scope, username.text().strip(), password.text()))
+            login = SourceLogin(scope, username.text().strip(), password.text())
+            self.store.save(login)
+            if self.store.load() != login:
+                raise CredentialStoreError
         except CredentialStoreError:
-            self._warning("Le coffre Windows n’a pas enregistré la connexion.")
+            self._warning("Le coffre Windows n’a pas confirmé l’enregistrement de la connexion.")
             return
         finally:
             password.clear()
             username.clear()
             dialog.deleteLater()
-        self.fill(interactive=True)
+        self.saved_notice()
+        self.fill()
 
     def fill(self, *, interactive: bool = False) -> None:
         active = self._active()
@@ -139,9 +145,21 @@ class SourceLoginControls:
                 if interactive:
                     self._warning("Le coffre Windows n’est pas accessible.")
                 return
-            if login is None or scope != login.scope:
+            if login is None:
                 if interactive:
-                    self._warning("Aucun identifiant enregistré pour cette page de connexion.")
+                    self._warning(
+                        "Le coffre Windows ne contient pas de connexion Confluence. "
+                        "Choisissez « Mémoriser la connexion Confluence… », puis "
+                        "« Enregistrer dans le coffre Windows »."
+                    )
+                return
+            if not can_reuse_login(login.scope, scope):
+                if interactive:
+                    self._warning(
+                        "Une connexion est enregistrée, mais pour une autre adresse. "
+                        "Vérifiez que cette page est bien celle de votre organisation avant "
+                        "de mémoriser la connexion sur cette page."
+                    )
                 return
             page.runJavaScript(login_script(scope, login), world, filled)
 

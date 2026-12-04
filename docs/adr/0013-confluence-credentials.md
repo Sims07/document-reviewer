@@ -13,8 +13,14 @@ le compte Windows courant. Aucun stockage de secours en clair, aucune
 synchronisation ni inclusion dans un export ou une sauvegarde applicative.
 
 Le préremplissage se limite à une page principale sécurisée, de même origine
-HTTPS et de même chemin que la page confirmée. L’origine doit déjà être
-autorisée par les règles de navigation. Un formulaire POST sur la même origine,
+HTTPS et de même chemin que la page confirmée. Sur une même instance Confluence,
+`login.action` et `dologin.action` peuvent représenter le même formulaire :
+la réutilisation exige le même préfixe et les champs Confluence natifs,
+avec une soumission prévue vers l’une de ces mêmes routes. Aucun alias pour
+les autres chemins ou origines. L’origine doit déjà être autorisée par les
+règles de navigation. Un enregistrement est confirmé après relecture du coffre.
+Voir les [routes documentées par Atlassian](https://support.atlassian.com/confluence/kb/confluence-url-list/)
+et le [formulaire natif](https://support.atlassian.com/confluence/kb/authentication-in-confluence-with-duo-as-mfa-triggers-an-endless-loop-for-new-users/). Un formulaire POST sur la même origine,
 ambiguïté exclue, est reconnu dans un monde de script isolé. Ne jamais écraser
 un mot de passe ou un autre identifiant déjà saisi. Aucun clic, soumission,
 événement synthétique ni journalisation des champs. Les changements de page,

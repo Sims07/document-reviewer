@@ -27,7 +27,7 @@ class WindowsConfluenceCredentialStore:
             blob = entry["CredentialBlob"]
             if not isinstance(blob, bytes) or len(blob) > _MAX_BLOB_SIZE:
                 raise ValueError
-            value = json.loads(blob.decode("utf-8"))
+            value = json.loads(blob.decode("utf-16-le"))
             scope = value["scope"]
             parts = (scope["origin"], scope["path"], value["username"], value["password"])
             if not all(isinstance(part, str) and part for part in parts):
@@ -43,8 +43,10 @@ class WindowsConfluenceCredentialStore:
         except ImportError:
             raise CredentialStoreError from None
         try:
-            blob = json.dumps(asdict(login), ensure_ascii=False).encode("utf-8")
-            if len(blob) > _MAX_BLOB_SIZE:
+            # pywin32 b311 converts the write argument to WCHAR. CredRead
+            # returns those same UTF-16LE bytes, not a Python string.
+            blob = json.dumps(asdict(login), ensure_ascii=False)
+            if len(blob.encode("utf-16-le")) > _MAX_BLOB_SIZE:
                 raise CredentialStoreError
             win32cred.CredWrite(
                 {
@@ -54,7 +56,7 @@ class WindowsConfluenceCredentialStore:
                     "Persist": win32cred.CRED_PERSIST_LOCAL_MACHINE,
                 }
             )
-        except (pywintypes.error, UnicodeError):
+        except (pywintypes.error, TypeError, UnicodeError):
             raise CredentialStoreError from None
 
     def forget(self) -> None:
