@@ -63,7 +63,7 @@ class NativeWordPane(QWidget):
         self.message = QLabel("Word natif expérimental : copie locale du DAL.")
         self.message.setWordWrap(True)
         self.toolbar = CompactToolbar("Word natif")
-        self.detach_action = self.toolbar.command("Détacher Word", self.detach, "↗")
+        self.detach_action = self.toolbar.command("Détacher Word", self.detach_command, "↗")
         self.detach_action.setEnabled(False)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -119,6 +119,8 @@ class NativeWordPane(QWidget):
         return result
 
     def open_copy(self, path: Path) -> None:
+        import pywintypes
+
         try:
             if any(cls == "OpusApp" for _, cls, _ in self.windows(visible_only=True)):
                 self.fail("Fermez les autres fenêtres Word avant d’activer Word natif.")
@@ -126,7 +128,7 @@ class NativeWordPane(QWidget):
             self.previous = {handle for handle, _, _ in self.windows(visible_only=False)}
             self.path = path
             os.startfile(str(path))
-        except (OSError, ImportError):
+        except (OSError, ImportError, pywintypes.error):
             self.fail("Impossible d’ouvrir Word Desktop.")
             return
         self.deadline = time.monotonic() + 60
@@ -202,6 +204,9 @@ class NativeWordPane(QWidget):
         except pywintypes.error:
             pass
         status(self.message, "Word détecté. Vérifiez le panneau avant de commenter.")
+
+    def detach_command(self) -> None:
+        self.detach()
 
     def detach(self) -> bool:
         if self.handle is None:

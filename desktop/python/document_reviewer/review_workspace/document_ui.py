@@ -72,6 +72,7 @@ class DocumentPanel(QWidget):
         self.reader = reader
         self.job: DocumentJob | None = None
         self.preview_pending = False
+        self.can_load: Callable[[], bool] = lambda: True
         self.current_path: Path | None = None
         self.message = QLabel("Ouvrez un fichier PDF ou DOCX.")
         self.message.setWordWrap(True)
@@ -94,6 +95,8 @@ class DocumentPanel(QWidget):
         layout.addWidget(self.message)
 
     def open_document(self) -> None:
+        if not self.can_load():
+            return
         name, _ = QFileDialog.getOpenFileName(
             self, "Ouvrir un document", filter="Documents (*.docx *.pdf)"
         )
@@ -102,7 +105,8 @@ class DocumentPanel(QWidget):
 
     def load(self, path: Path, convert: bool) -> None:
         if (
-            self.job is not None
+            not self.can_load()
+            or self.job is not None
             or self.preview_pending
             or path.suffix.lower() not in {".docx", ".pdf"}
         ):
