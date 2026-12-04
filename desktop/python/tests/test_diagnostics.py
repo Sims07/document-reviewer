@@ -41,3 +41,126 @@ def test_failed_session_keeps_marker(tmp_path):
     text = (tmp_path / "diagnostics.log").read_text(encoding="utf-8")
     assert "python_exception" in text
     assert "synthetic-secret" not in text
+
+
+def test_mechanism_records_chained_exception_and_not_values(tmp_path):
+    import json
+    from types import FunctionType
+
+    from document_reviewer.diagnostics import export_python_trace
+
+    # Synthetic frames demonstrate that neither filenames nor values are persisted.
+    def raise_python_error():
+        try:
+            raise OSError(13, "synthetic-token", r"C:\private\document.docx")
+        except OSError as cause:
+            raise RuntimeError("https://example.invalid/?access_token=synthetic-secret") from cause
+
+    function = FunctionType(
+        raise_python_error.__code__.replace(co_filename=r"C:\private\source-private.py"),
+        {"__name__": "document_reviewer.synthetic"},
+    )
+    with pytest.raises(RuntimeError), local_diagnostics(tmp_path):
+        function()
+    journal = tmp_path / "python-errors.log"
+    raw = journal.read_text(encoding="utf-8")
+    assert '"type": "RuntimeError"' in raw
+    assert '"type": "PermissionError"' in raw
+    assert '"errno": 13' in raw
+    assert "raise_python_error" in raw
+    assert not any(
+        term in raw
+        for term in (
+            "synthetic-secret",
+            "synthetic-token",
+            "C:",
+            "document.docx",
+            "source-private.py",
+        )
+    )
+    record = json.loads(raw.split(" ", 2)[2])
+    record["chain"][0]["frames"][0][0] = "https://example.invalid/edited-secret"
+    forged = raw.split(" ", 2)[:2] + [json.dumps(record)]
+    with journal.open("a", encoding="utf-8") as file:
+        file.write(" ".join(forged) + "\n")
+
+    destination = tmp_path / "trace.txt"
+    assert export_python_trace(tmp_path, destination)
+    exported = destination.read_text(encoding="utf-8")
+    assert "raised: builtins.RuntimeError" in exported
+    assert "cause: builtins.PermissionError errno=13" in exported
+    assert "document_reviewer.synthetic.raise_python_error:" in exported
+    assert "edited-secret" not in exported
+    assert "source-private.py" not in exported
+    with pytest.raises(ValueError):
+        export_python_trace(tmp_path, journal)
+    with pytest.raises(ValueError):
+        export_diagnostics(tmp_path, journal)
+
+
+def test_main_startup_exception_is_persisted_before_qt_initialization(tmp_path, monkeypatch):
+    from document_reviewer import __main__ as desktop_entry
+    from document_reviewer.diagnostics import export_python_trace
+
+    def fail_gui(*_args, **_kwargs):
+        raise ImportError("private synthetic import message")
+
+    monkeypatch.setattr("sys.argv", ["document_reviewer"])
+    monkeypatch.setattr(
+        desktop_entry, "default_database_path", lambda: tmp_path / "reviews.sqlite3"
+    )
+    monkeypatch.setattr(desktop_entry, "run_gui", fail_gui)
+    with pytest.raises(ImportError):
+        desktop_entry.main()
+    path = tmp_path / "export.txt"
+    assert export_python_trace(tmp_path / "diagnostics", path)
+    text = path.read_text(encoding="utf-8")
+    assert "startup_or_main" in text
+    assert "document_reviewer.__main__.main:" in text
+    assert "ImportError" in text
+    assert "private synthetic" not in text
+
+
+def test_qt_callback_and_python_thread_use_hooks(qtbot, tmp_path):
+    import sys
+    import threading
+
+    from PySide6.QtCore import QTimer
+
+    from document_reviewer.diagnostics import export_python_trace
+
+    def fail_qt():
+        raise ValueError("qt-private-url")
+
+    def fail_thread():
+        raise LookupError("thread-private-token")
+
+    original = sys.excepthook, threading.excepthook, sys.unraisablehook
+    with local_diagnostics(tmp_path) as enabled:
+        assert enabled
+        thread = threading.Thread(target=fail_thread, name="thread-private-name")
+        thread.start()
+        thread.join()
+        QTimer.singleShot(0, fail_qt)
+        qtbot.waitUntil(
+            lambda: '"scope": "callback"'
+            in (tmp_path / "python-errors.log").read_text(encoding="utf-8")
+        )
+    assert (sys.excepthook, threading.excepthook, sys.unraisablehook) == original
+    destination = tmp_path / "export.txt"
+    assert export_python_trace(tmp_path, destination)
+    text = destination.read_text(encoding="utf-8")
+    assert "builtins.ValueError" in text
+    assert "builtins.LookupError" in text
+    assert "threading.run:" in text
+    assert "-private-" not in text
+
+
+def test_no_python_export_when_an_abrupt_previous_session_has_no_exception(tmp_path):
+    from document_reviewer.diagnostics import export_python_trace
+
+    (tmp_path / "session-active").touch()
+    destination = tmp_path / "export.txt"
+    with local_diagnostics(tmp_path):
+        assert not export_python_trace(tmp_path, destination)
+    assert not destination.exists()

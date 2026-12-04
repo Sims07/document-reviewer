@@ -98,7 +98,8 @@ def test_technical_diagnostics_are_only_in_the_global_help_menu(workspace, tmp_p
     assert [button.text() for button in buttons] == ["Aide"]
     menu = buttons[0].menu()
     assert menu is not None
-    (action,) = menu.actions()
+    action, trace = menu.actions()
+    assert trace.text() == "Exporter le journal des exceptions Python…"
     assert action.text() == "Exporter les diagnostics techniques…"
     assert not exports
     action.trigger()

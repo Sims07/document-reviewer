@@ -62,3 +62,10 @@ pas enregistrés. Le marqueur d’arrêt est indicatif, pas une preuve de crash 
 L’export explicite via la barre d’état revalide les catégories autorisées et reste local.
 Le démarrage smoke n’écrit pas de diagnostics dans le profil réel. Aucun envoi réseau.
 Le journal ne remplace pas un dump natif ni une mesure mémoire du poste.
+
+Le fichier distinct `python-errors.log`, rotatif et borné comme le journal d’événements,
+conserve une pile Python structurée pour les exceptions inattendues de l’application et
+de ses threads, y compris au chargement Qt. L’export dédié valide les champs et retient
+seulement les types, modules de code reconnus, fonctions, lignes et codes d’erreur
+numériques. Jamais de valeurs locales, de lignes source, de chemins ni de texte
+d’exception. Pas de capture stdout/stderr, de collecte distante ni de dump natif.
