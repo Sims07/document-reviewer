@@ -11,7 +11,8 @@ from PySide6 import __version__
 from PySide6.QtCore import QObject, Qt, QTimer
 from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QMessageBox, QPushButton
 
-from .design_system import install
+from .design_system import install, shortcut_icon_bytes
+from .desktop_shortcut import ShortcutError, create_desktop_shortcut
 from .diagnostics import export_diagnostics, local_diagnostics
 from .review_findings.adapters.sqlite_store import SQLiteFindingStore, default_database_path
 from .review_findings.application import ReviewFindings
@@ -78,8 +79,13 @@ def main() -> int:
                 restart_blocker=window.word_close_blocker,
             )
             window.statusBar().addPermanentWidget(panel)
-        if diagnostics_available:
-            add_diagnostics_help(window, diagnostics_dir)
+        shortcut_root = (
+            Path(root) if root and sys.platform == "win32" and not options.smoke else None
+        )
+        if diagnostics_available or shortcut_root is not None:
+            add_desktop_help(
+                window, diagnostics_dir if diagnostics_available else None, shortcut_root
+            )
         window.show()
         if options.smoke:
             QTimer.singleShot(0, window.close)
@@ -89,14 +95,32 @@ def main() -> int:
         return result
 
 
-def add_diagnostics_help(window: Workspace, directory: Path) -> None:
+def add_desktop_help(
+    window: Workspace, diagnostics_dir: Path | None, shortcut_root: Path | None = None
+) -> None:
     help_button = QPushButton("Aide", window)
-    help_button.setToolTip("Aide et dépannage de Document Reviewer")
+    help_button.setToolTip("Aide et actions de Document Reviewer")
     menu = QMenu(help_button)
-    diagnostics = menu.addAction("Exporter les diagnostics techniques…")
-    diagnostics.triggered.connect(partial(save_diagnostics, window, directory))
+    if shortcut_root is not None:
+        shortcut = menu.addAction("Créer un raccourci sur le Bureau")
+        shortcut.triggered.connect(partial(save_desktop_shortcut, window, shortcut_root))
+    if diagnostics_dir is not None:
+        diagnostics = menu.addAction("Exporter les diagnostics techniques…")
+        diagnostics.triggered.connect(partial(save_diagnostics, window, diagnostics_dir))
     help_button.setMenu(menu)
     window.statusBar().addPermanentWidget(help_button)
+
+
+def save_desktop_shortcut(window: Workspace, install_root: Path) -> None:
+    try:
+        icon = shortcut_icon_bytes(window.windowIcon())
+        path = create_desktop_shortcut(install_root, icon)
+    except (ShortcutError, ValueError) as error:
+        QMessageBox.warning(window, "Raccourci Bureau", str(error))
+        return
+    QMessageBox.information(
+        window, "Raccourci Bureau", f"« {path.stem} » est disponible sur le Bureau."
+    )
 
 
 def save_diagnostics(window: Workspace, directory: Path) -> None:

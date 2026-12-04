@@ -27,3 +27,8 @@ Le digest est une vérification d'intégrité
 calculée sur le ZIP validé par la CI et ne protège pas contre une compromission du compte de publication.
 Le contrôle des chemins, tailles et types d'entrées ZIP précède l'extraction. Le
 mécanisme ne doit pas être utilisé si le poste ou l'organisation interdit le canal.
+
+Le raccourci Bureau est créé explicitement par l’adaptateur Windows du lanceur graphique.
+Il pointe vers `Start.cmd` du dossier initial, jamais vers une version dans `.versions`.
+Son icône est générée à partir du Design System dans le dossier initial, sans modifier
+le format des archives ni le stockage métier.

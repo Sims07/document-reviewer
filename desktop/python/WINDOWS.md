@@ -12,6 +12,15 @@ L’installation crée `.venv` et télécharge les roues épinglées depuis l’
 
 Word Desktop doit être installé et associé aux DOCX. Node.js est utilisé uniquement pour construire le ZIP en CI, pas sur le poste. L’installateur vérifie d’abord `python`, puis `py -3.11`, y compris quand ces commandes sont des scripts batch fournis par le poste. Une variable `DOCUMENT_REVIEWER_PYTHON` explicitement définie reste prioritaire. Les erreurs sont affichées et la fenêtre reste ouverte en cas d’échec ; `--non-interactive` désactive cette pause pour la CI. Aucun déplacement de l’application ni changement de politique Windows n’est effectué.
 
+## Raccourci sur le Bureau
+
+Après avoir démarré avec le `Start.cmd` du dossier initial, choisissez
+**Aide → Créer un raccourci sur le Bureau**. Windows place le raccourci dans le
+Bureau du compte courant, avec la même icône bleue que la barre des tâches.
+Le raccourci utilise le lanceur du dossier initial et continue à ouvrir la
+version active après une mise à jour. Il ne contient ni DAL ni donnée de relecture.
+Si un raccourci homonyme vise une autre installation, il n’est pas écrasé.
+
 ## Campagnes et base locale
 
 Au premier lancement, créez un produit, une version, une campagne, puis importez plusieurs DAL ou choisissez un dossier. Les fichiers d’origine ne sont ni copiés ni modifiés. La première ouverture passe le DAL en « En cours » ; sa clôture reste volontaire. Le tableau de bord permet de rechercher, trier et filtrer les statuts. La version documentaire est une information distincte de la version du produit.
