@@ -1,6 +1,6 @@
 # Document Reviewer
 
-Application Windows de gestion des campagnes de relecture de DAL avec Word/PDF, MegaOPEX et Confluence dans une même fenêtre. Le socle Python est distribué sous forme de ZIP versionné par le workflow « Python desktop ». Voir le [guide Windows](desktop/python/WINDOWS.md) pour l’installation, le lancement, le diagnostic, le stockage local et la recette SSO/Word.
+Application Windows de gestion des campagnes de relecture de DAL avec Word Desktop, MegaOPEX et Confluence dans une même fenêtre. Le socle Python est distribué sous forme de ZIP versionné par le workflow « Python desktop ». Voir le [guide Windows](desktop/python/WINDOWS.md) pour l’installation, le lancement, le diagnostic, le stockage local et la recette SSO/Word.
 
 Le DOCX est rendu par défaut avec le même moteur `docx-preview` que la PWA, dans une vue WebEngine hors réseau. Depuis la racine, exécuter `npm ci` puis `npm exec -- vite build --config scripts/desktop-preview.config.mjs` avant les tests ou le packaging desktop. Aucun Node.js n’est nécessaire à l’exécution du ZIP.
 

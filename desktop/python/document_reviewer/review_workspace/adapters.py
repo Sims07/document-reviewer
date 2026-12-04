@@ -7,6 +7,7 @@ from io import BytesIO
 from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import UUID
+from xml.etree.ElementTree import Element
 from zipfile import BadZipFile, ZipFile
 
 from defusedxml.common import DefusedXmlException
@@ -190,8 +191,48 @@ def read_docx_preview(source: Path) -> tuple[bytes, str]:
     return content, _docx_text(content)
 
 
-def validate_word_input(content: bytes) -> None:
-    """Restrict the experimental Word export to passive DOCX packages."""
+_NATIVE_WORD_FIELDS = {
+    "DOCPROPERTY",
+    "NOTEREF",
+    "NUMPAGES",
+    "PAGE",
+    "PAGEREF",
+    "REF",
+    "SECTION",
+    "SECTIONPAGES",
+    "SEQ",
+    "STYLEREF",
+    "TOC",
+}
+
+
+def _word_field_instructions(xml: Element) -> Iterator[str]:
+    fields: list[list[str] | None] = []
+    for element in xml.iter():
+        if element.tag == f"{_WORD_NS}fldSimple":
+            yield element.get(f"{_WORD_NS}instr", "")
+        elif element.tag == f"{_WORD_NS}fldChar":
+            kind = element.get(f"{_WORD_NS}fldCharType")
+            if kind == "begin":
+                fields.append([])
+            elif kind in {"separate", "end"} and fields:
+                parts = fields.pop()
+                if parts is not None:
+                    yield "".join(parts)
+                if kind == "separate":
+                    fields.append(None)
+        elif element.tag == f"{_WORD_NS}instrText":
+            if fields and fields[-1] is not None:
+                fields[-1].append(element.text or "")
+            else:
+                yield element.text or ""
+    for parts in fields:
+        if parts is not None:
+            yield "".join(parts)
+
+
+def validate_word_input(content: bytes, *, native: bool = False) -> None:
+    """Validate the package before opening it in Word."""
     try:
         with ZipFile(BytesIO(content)) as archive:
             names = archive.namelist()
@@ -209,12 +250,17 @@ def validate_word_input(content: bytes) -> None:
                 if member.file_size > _MAX_XML:
                     raise DocumentError("Composant DOCX trop volumineux.")
                 xml = fromstring(archive.read(member), forbid_dtd=True)
-                if any(
-                    element.get("TargetMode", "").lower() == "external"
-                    or element.tag.rsplit("}", 1)[-1] in {"instrText", "fldSimple"}
-                    for element in xml.iter()
-                ):
-                    raise DocumentError("Le document contient des champs ou liens externes.")
+                for element in xml.iter():
+                    if element.get("TargetMode", "").lower() == "external":
+                        hyperlink = element.get("Type", "").endswith("/hyperlink")
+                        if not native or not hyperlink:
+                            raise DocumentError("Le document contient des liens externes.")
+                for instruction in _word_field_instructions(xml):
+                    tokens = instruction.split(maxsplit=1)
+                    if not native or (tokens and tokens[0].upper() not in _NATIVE_WORD_FIELDS):
+                        raise DocumentError(
+                            "Le document contient des champs Word non pris en charge."
+                        )
     except _INVALID_DOCX as error:
         raise DocumentError("DOCX illisible.") from error
 

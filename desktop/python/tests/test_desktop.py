@@ -11,19 +11,26 @@ from PySide6.QtGui import QPainter, QPdfWriter
 from PySide6.QtTest import QSignalSpy
 from PySide6.QtWebEngineCore import QWebEngineLoadingInfo, QWebEnginePage, QWebEngineUrlRequestInfo
 from PySide6.QtWebEngineWidgets import QWebEngineView
-from PySide6.QtWidgets import QMessageBox, QSplitter, QToolButton
+from PySide6.QtWidgets import QMessageBox, QSplitter, QTabWidget, QToolButton
 from shiboken6 import delete
 
 from document_reviewer.design_system import install
 from document_reviewer.review_campaign.adapters import LocalDocumentInspector, SQLiteCampaignStore
 from document_reviewer.review_campaign.application import CampaignService
 from document_reviewer.review_layout import ReviewArrangement
-from document_reviewer.review_workspace.adapters import SQLiteReferenceCatalog
+from document_reviewer.review_workspace.adapters import (
+    SQLiteReferenceCatalog,
+    WordComConverter,
+    read_docx_preview,
+)
 from document_reviewer.review_workspace.browser import Interceptor, SourcePage
-from document_reviewer.review_workspace.docx_ui import PreviewPage, preview_resource_allowed
+from document_reviewer.review_workspace.document_ui import DocumentPanel
+from document_reviewer.review_workspace.docx_ui import DocxPreview, preview_resource_allowed
 from document_reviewer.review_workspace.navigation import origin
+from document_reviewer.review_workspace.pdf_ui import QtDocumentReader
 from document_reviewer.review_workspace.source_access_ui import SourceAccessDialog, site_address
 from document_reviewer.review_workspace.source_ui import SourcePanel
+from document_reviewer.review_workspace.word_native_ui import NativeWordPane
 from document_reviewer.shell import Workspace
 from package_desktop import build
 from tests.fixtures import synthetic_docx
@@ -57,8 +64,6 @@ def open_workspace(database):
     try:
         yield window
     finally:
-        if window.document.job is not None:
-            window.document.job.wait()
         for source in window.sources.values():
             source.view.stop()
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
@@ -70,7 +75,8 @@ def open_workspace(database):
 
 
 @pytest.fixture
-def workspace(tmp_path):
+def workspace(tmp_path, monkeypatch):
+    monkeypatch.setattr(NativeWordPane, "start", lambda self, prepare: None)
     with open_workspace(tmp_path / "reviews.sqlite3") as window:
         yield window
 
@@ -78,20 +84,10 @@ def workspace(tmp_path):
 def test_native_splitters_and_profiles(workspace):
     assert [split.count() for split in workspace.findChildren(QSplitter)] == [2, 2]
     pages = [view.page() for view in workspace.findChildren(QWebEngineView)]
-    first, second = [page for page in pages if isinstance(page, SourcePage)]
-    preview = next(page for page in pages if isinstance(page, PreviewPage))
-    assert preview.profile().isOffTheRecord()
-    assert preview.profile() is not first.profile()
-    assert preview.profile() is not second.profile()
-    assert not preview_resource_allowed(QUrl("https://example.invalid"))
-    assert not preview_resource_allowed(QUrl("file:///private.pdf"))
-    assert not preview_resource_allowed(QUrl("review-docx://local/private.pdf"))
-    assert not preview.acceptNavigationRequest(
-        QUrl("https://example.invalid"),
-        QWebEnginePage.NavigationType.NavigationTypeLinkClicked,
-        True,
-    )
-    assert isinstance(first, SourcePage)
+    first, second = pages
+    assert isinstance(workspace.document, NativeWordPane)
+    assert not workspace.document.findChildren(QTabWidget)
+    assert isinstance(first, SourcePage) and isinstance(second, SourcePage)
     assert first.profile().isOffTheRecord() and second.profile().isOffTheRecord()
     assert first.profile() is not second.profile()
     first.policy.add({("example.invalid", 443)})
@@ -263,8 +259,37 @@ def write_pdf(path: Path) -> None:
     painter.end()
 
 
-def test_reader_repositions_and_selects_text(workspace, qtbot, tmp_path):
-    panel = workspace.document
+@pytest.fixture
+def passive_document(qtbot):
+    owner = QObject()
+    preview = DocxPreview(owner)
+    reader = QtDocumentReader(preview)
+    panel = DocumentPanel(
+        WordComConverter(), read_docx_preview, reader, reader, lambda _: None, lambda: None
+    )
+    preview.finished.connect(panel.preview_finished)
+    yield panel
+    if panel.job is not None:
+        panel.job.wait()
+    delete(panel)
+    delete(owner)
+
+
+def test_preview_profile_refuses_external_resources(passive_document):
+    page = passive_document.reader.preview.view.page()
+    assert page.profile().isOffTheRecord()
+    assert not preview_resource_allowed(QUrl("https://example.invalid"))
+    assert not preview_resource_allowed(QUrl("file:///private.pdf"))
+    assert not preview_resource_allowed(QUrl("review-docx://local/private.pdf"))
+    assert not page.acceptNavigationRequest(
+        QUrl("https://example.invalid"),
+        QWebEnginePage.NavigationType.NavigationTypeLinkClicked,
+        True,
+    )
+
+
+def test_reader_repositions_and_selects_text(passive_document, qtbot, tmp_path):
+    panel = passive_document
     reader = panel.reader
     path = tmp_path / "synthetic.pdf"
     write_pdf(path)
@@ -284,7 +309,7 @@ def test_reader_repositions_and_selects_text(workspace, qtbot, tmp_path):
     assert reader.text.toPlainText() == "DAL synthétique"
 
 
-def test_workspace_restores_selected_campaign_and_dal(qtbot, tmp_path):
+def test_workspace_restores_selected_campaign_and_dal(qtbot, tmp_path, monkeypatch):
     database = tmp_path / "reviews.sqlite3"
 
     class NoReferences:
@@ -308,10 +333,20 @@ def test_workspace_restores_selected_campaign_and_dal(qtbot, tmp_path):
     references.save_reference("confluence", item.item_id, confluence, "DAL", confirmed=True)
     references.save_source_origins("confluence", {("sso.example.invalid", 443)})
 
+    opened = []
+
+    def open_word(pane, prepare):
+        assert pane.isVisible()
+        opened.append(prepare())
+
+    monkeypatch.setattr(NativeWordPane, "start", open_word)
     with open_workspace(database) as window:
+        monkeypatch.setattr(
+            window.word_copies, "copy_file", lambda src, dst: dst.write_bytes(src.read_bytes())
+        )
         window.show()
-        qtbot.waitUntil(lambda: window.current_id == item.item_id)
-        qtbot.waitUntil(lambda: window.document.job is None)
+        qtbot.waitUntil(lambda: bool(opened))
+        assert window.current_id == item.item_id
         assert window.stack.currentIndex() == 1
         assert window.current_selection is not None
         assert window.current_selection.revision_id == item.revision.revision_id
@@ -320,7 +355,10 @@ def test_workspace_restores_selected_campaign_and_dal(qtbot, tmp_path):
         assert window.sources["confluence"].address.text() == confluence
         assert ("sso.example.invalid", 443) in window.sources["confluence"].page.policy.allowed
         assert ("sso.example.invalid", 443) not in window.sources["megaopex"].page.policy.allowed
-        assert window.reader.text.toPlainText() == "DAL synthétique"
+        assert opened == [
+            window.word_copies.path_for(item.campaign_id, item.dal_id, item.revision.revision_id)
+        ]
+        assert opened[0].read_bytes() == source.read_bytes()
         for source_panel in window.sources.values():
             source_panel.view.stop()
 
@@ -359,16 +397,16 @@ def test_splitter_keyboard(workspace, qtbot):
     assert horizontal.sizes()[0] > before[0]
 
 
-def test_document_load_error_is_visible(workspace, qtbot, tmp_path):
-    panel = workspace.document
+def test_document_load_error_is_visible(passive_document, qtbot, tmp_path):
+    panel = passive_document
     panel.load(tmp_path / "missing.pdf", False)
     qtbot.waitUntil(lambda: panel.job is None)
     assert panel.message.property("state") == "error"
     assert panel.open_button.isEnabled()
 
 
-def test_rich_docx_with_field_and_table(workspace, qtbot, tmp_path):
-    panel = workspace.document
+def test_rich_docx_with_field_and_table(passive_document, qtbot, tmp_path):
+    panel = passive_document
     reader = panel.reader
     source = synthetic_docx(
         tmp_path / "rich.docx",
@@ -407,19 +445,13 @@ def test_arrangement_and_maximize_keep_live_views(workspace, qtbot, arrangement,
     workspace.activateWindow()
     layout = workspace.review_layout
     views = {name: panel.view for name, panel in workspace.sources.items()}
-    views["document"] = workspace.reader.preview.view
     pages = {name: view.page() for name, view in views.items()}
     profiles = {name: page.profile() for name, page in pages.items()}
-    # Qt may complete the initial blank load after the window becomes active.
-    # Establish a completed navigation before observing layout changes.
-    with qtbot.waitSignal(views["document"].loadFinished, timeout=10000):
-        workspace.reader.show_text("Une sélection dans le DAL synthétique")
     for panel in workspace.sources.values():
         with qtbot.waitSignal(panel.view.loadFinished, timeout=10000):
             panel.view.setUrl(QUrl("about:blank"))
     for view in views.values():
         view.setZoomFactor(1.3)
-    workspace.reader.text.selectAll()
     item = UUID(int=1)
     workspace.current_id = item
 
@@ -450,9 +482,6 @@ def test_arrangement_and_maximize_keep_live_views(workspace, qtbot, arrangement,
         assert view.zoomFactor() == 1.3
         assert load_spies[name].count() == 0, f"{name}: navigation started"
         assert url_spies[name].count() == 0, f"{name}: URL changed"
-    assert (
-        workspace.reader.text.textCursor().selectedText() == "Une sélection dans le DAL synthétique"
-    )
     assert workspace.current_id == item
 
 
@@ -475,7 +504,6 @@ def test_preference_restart_and_reset_keep_source_approvals(tmp_path, qtbot, mon
         workspace.compact_action.trigger()
         workspace.sources["megaopex"].set_zoom(130)
         workspace.sources["confluence"].set_zoom(90)
-        workspace.change_document_zoom(20)
         source = workspace.sources["megaopex"]
         advanced = SourceAccessDialog(source.source_name, "", set(), source._update_access, source)
         advanced.primary.setText(main + "/page")
@@ -507,8 +535,6 @@ def test_preference_restart_and_reset_keep_source_approvals(tmp_path, qtbot, mon
         second = workspace.sources["confluence"]
         assert first.view.zoomFactor() == 1.3
         assert second.view.zoomFactor() == 0.9
-        assert workspace.reader.preview.view.zoomFactor() == 1.2
-        assert workspace.reader.view.zoomFactor() == 1.2
         assert first.view.page().policy.permits(QUrl(address + "/login"))
         assert first.view.page().policy.permits(QUrl(main))
         assert not second.view.page().policy.permits(QUrl(address))
@@ -516,7 +542,6 @@ def test_preference_restart_and_reset_keep_source_approvals(tmp_path, qtbot, mon
         assert not workspace.toolbar.compact
         assert workspace.review_layout.arrangement == ReviewArrangement.TRIPTYCH
         assert first.view.zoomFactor() == second.view.zoomFactor() == 1.0
-        assert workspace.reader.preview.view.zoomFactor() == 1.0
         assert first.view.page().policy.permits(QUrl(address))
         assert not workspace.preferences.text("display/horizontal")
 
@@ -612,10 +637,6 @@ def test_toolbar_keyboard_overflow_and_document_option(workspace, qtbot):
     qtbot.waitUntil(lambda: bool(menu_seen))
     assert menu_seen == [True]
     assert not bar.menu.isVisible()
-    option = workspace.document.word_export
-    assert not option.isChecked()
-    option.trigger()
-    assert option.isChecked()
 
 
 def test_rapid_campaign_navigation_keeps_document_and_references_together(
@@ -638,13 +659,10 @@ def test_rapid_campaign_navigation_keeps_document_and_references_together(
             )
 
     def assert_active(item, path, name):
-        qtbot.waitUntil(
-            lambda: workspace.current_id == item.item_id
-            and workspace.document.job is None
-            and not workspace.document.preview_pending,
-            timeout=70_000,
-        )
-        assert workspace.document.current_path == path
+        assert workspace.current_id == item.item_id
+        assert workspace.current_selection is not None
+        assert workspace.current_selection.revision_id == item.revision.revision_id
+        assert Path(workspace.campaigns.get_item(item.item_id).source_path) == path
         for kind, panel in workspace.sources.items():
             assert panel.item_id == item.item_id
             assert panel.reference == f"https://example.invalid/{kind}/{name}"
