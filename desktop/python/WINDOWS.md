@@ -72,3 +72,17 @@ SSO et les références enregistrées sont conservés. Si aucune référence n�
 été associée, le dialogue d’adresse permet une nouvelle navigation explicite.
 Aucun rechargement automatique en boucle n’est effectué. Cette récupération
 ne couvre pas un arrêt natif du processus principal.
+
+## Mode Word natif expérimental (copie de relecture)
+
+Dans le menu Document, activer « Utiliser Word natif (expérimental) ». Le
+mode reste actif jusqu'à sa désactivation ou la fermeture de l'application.
+Fermer les autres fenêtres Word et ouvrir un DAL DOCX de la campagne. L'original
+reste intact ; le fichier modifiable est sous `word-review-copies` dans le
+profil local, isolé par campagne, DAL et révision. Enregistrer avec Ctrl+S.
+Fermer Word ou le détacher avant de changer de DAL. Le détachement ne ferme
+pas Word et ne perd pas les modifications ; fermer ensuite le document
+normalement. L'aperçu reste disponible si l'intégration échoue. Le validateur
+passif refuse les champs, objets actifs et liens externes dans ce mode.
+Ne pas ouvrir de document réel non autorisé. Sauvegarder la base et ce dossier
+local ensemble, application et Word fermés. Voir [ADR-0011](../../docs/adr/0011-native-word-review.md).

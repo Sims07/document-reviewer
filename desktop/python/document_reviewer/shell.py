@@ -43,6 +43,8 @@ from .review_workspace.docx_ui import DocxPreview
 from .review_workspace.pdf_ui import QtDocumentReader
 from .review_workspace.ports import ReferenceStorageError
 from .review_workspace.source_ui import SourcePanel
+from .review_workspace.word_copy import WordReviewCopyStore, copy_windows_file
+from .review_workspace.word_native_ui import NativeWordPane
 from .workspace_preferences import WorkspacePreferences
 
 
@@ -87,6 +89,21 @@ class Workspace(QMainWindow):
             )
             database = app_data / "reviews.sqlite3"
         self.preferences = WorkspacePreferences(database.with_name("review-workspace.ini"))
+        self.word_copies = WordReviewCopyStore(
+            database.parent / "word-review-copies", copy_windows_file
+        )
+        self.native_word = NativeWordPane()
+        self.reader.tabs.setTabText(0, "Aperçu Word")
+        self.reader.tabs.addTab(self.native_word, "Word natif")
+        self.reader.tabs.setTabEnabled(self.reader.tabs.indexOf(self.native_word), False)
+        self.native_word.failed.connect(self._native_failed)
+        self.native_word.released.connect(self._native_released)
+        self.native_action = self.document.toolbar.command(
+            "Utiliser Word natif (expérimental)", self.toggle_native_word
+        )
+        self.native_action.setCheckable(True)
+        self.document.can_load = lambda: not self.native_word.busy()
+        self.native_attempted: UUID | None = None
         self.document_zoom = self.preferences.integer("display/document-zoom", 0, 0, 250)
         if 0 < self.document_zoom < 50:
             self.document_zoom = 0
@@ -132,6 +149,7 @@ class Workspace(QMainWindow):
         self.pending_item: UUID | None = None
         self.document.idle.connect(self._restore_reading_position)
         self.document.idle.connect(self._open_pending_item)
+        self.document.idle.connect(self._try_native_word)
         self.current_selection: DocumentSelection | None = None
         self.current_campaign: CampaignId | None = None
         self.findings_dock: QDockWidget | None = None
@@ -202,6 +220,73 @@ class Workspace(QMainWindow):
         self.statusBar().addWidget(self.message)
         self._update_actions()
         self._restore_selection()
+
+    def toggle_native_word(self) -> None:
+        if self.native_action.isChecked():
+            self.native_attempted = None
+            self._try_native_word()
+        elif self.native_word.busy() and not self.native_word.detach():
+            self.native_action.setChecked(True)
+            status(
+                self.message,
+                "Terminez l’ouverture ou fermez Word avant de changer de mode.",
+                "error",
+            )
+
+    def _try_native_word(self) -> None:
+        if (
+            not self.native_action.isChecked()
+            or self.current_id is None
+            or self.current_selection is None
+            or self.native_attempted == self.current_id
+            or self.native_word.busy()
+            or self.document.job is not None
+            or self.document.preview_pending
+            or self.reader.revision_id != self.current_selection.revision_id
+        ):
+            return
+        item = self.campaigns.get_item(self.current_id)
+        source = Path(item.source_path)
+        if source != self.document.current_path or source.suffix.lower() != ".docx":
+            return
+        if self.document.word_export.isChecked():
+            return
+        self.native_attempted = self.current_id
+        self.reader.tabs.setTabEnabled(self.reader.tabs.indexOf(self.native_word), True)
+        self.reader.tabs.setCurrentWidget(self.native_word)
+        self.document.open_button.setEnabled(False)
+        self.native_word.start(
+            partial(
+                self.word_copies.prepare,
+                source,
+                item.campaign_id,
+                item.dal_id,
+                item.revision.revision_id,
+                item.revision.fingerprint,
+            )
+        )
+
+    def _native_released(self) -> None:
+        self.reader.tabs.setCurrentWidget(self.reader.preview)
+        self.reader.tabs.setTabEnabled(self.reader.tabs.indexOf(self.native_word), False)
+        self.document.open_button.setEnabled(
+            self.document.job is None and not self.document.preview_pending
+        )
+
+    def _native_failed(self) -> None:
+        self._native_released()
+        status(self.message, self.native_word.message.text(), "error")
+
+    def _can_leave_native_word(self) -> bool:
+        if not self.native_word.busy():
+            return True
+        status(
+            self.message,
+            "Enregistrez puis fermez le document dans Word, ou détachez-le, avant de continuer.",
+            "error",
+        )
+        self.reader.tabs.setCurrentWidget(self.native_word)
+        return False
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
         if (
@@ -364,6 +449,8 @@ class Workspace(QMainWindow):
             self.open_item(item_id)
 
     def open_item(self, item_id: UUID) -> None:
+        if not self._can_leave_native_word():
+            return
         if self.document.job is not None or self.document.preview_pending:
             self.pending_item = item_id
             status(self.message, "Ouverture du DAL demandé dès la fin du chargement…")
@@ -402,6 +489,7 @@ class Workspace(QMainWindow):
                 "Une nouvelle révision du document a été détectée ; vérifiez de nouveau le DAL.",
                 "error",
             )
+        self.native_attempted = None
         self.current_id = item_id
         self.current_campaign = item.campaign_id
         self.current_selection = DocumentSelection(
@@ -437,6 +525,8 @@ class Workspace(QMainWindow):
         self._update_actions(item.status)
 
     def show_home(self) -> None:
+        if not self._can_leave_native_word():
+            return
         self._save_reading_position()
         self.pending_item = None
         if self.findings_dock is not None:
@@ -477,7 +567,7 @@ class Workspace(QMainWindow):
             status(self.message, "Tous les DAL de la campagne sont terminés.", "success")
 
     def finish_and_next(self) -> None:
-        if self.current_id is None:
+        if self.current_id is None or not self._can_leave_native_word():
             return
         item = self.campaigns.set_status(self.current_id, True)
         self._update_actions(item.status)
@@ -485,7 +575,7 @@ class Workspace(QMainWindow):
         self.home.refresh_table()
 
     def reopen_current(self) -> None:
-        if self.current_id is not None:
+        if self.current_id is not None and self._can_leave_native_word():
             self.campaigns.set_status(self.current_id, False)
             self.open_item(self.current_id)
             self.home.refresh_table()
@@ -626,6 +716,9 @@ class Workspace(QMainWindow):
             )
 
     def closeEvent(self, event: QCloseEvent) -> None:
+        if not self._can_leave_native_word():
+            event.ignore()
+            return
         if self.document.job is not None:
             status(self.message, "Attendez la fin de l’ouverture du document.", "error")
             event.ignore()
