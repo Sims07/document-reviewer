@@ -75,6 +75,16 @@ def matching_windows(
     ]
 
 
+def has_visible_word_window(
+    windows: list[tuple[int, str, str]], visible_handles: set[int]
+) -> bool:
+    """Hidden Office implementation windows do not prevent a new probe."""
+    return any(
+        handle in visible_handles and class_name == "OpusApp"
+        for handle, class_name, _ in windows
+    )
+
+
 def main() -> int:
     if sys.platform != "win32":
         print("Ce test necessite Windows et Word Desktop.")
@@ -179,8 +189,9 @@ def main() -> int:
 
         def open_word(self) -> None:
             before = windows()
-            if any(cls == "OpusApp" for _, cls, _ in before):
-                self.say("Fermez Word normalement, puis reessayez.", "error")
+            visible = {handle for handle, _, _ in before if win32gui.IsWindowVisible(handle)}
+            if has_visible_word_window(before, visible):
+                self.say("Fermez les fenetres Word visibles, puis reessayez.", "error")
                 return
             self.previous = {handle for handle, _, _ in before}
             self.open_button.setEnabled(False)
@@ -202,7 +213,8 @@ def main() -> int:
                     self.detach_button.setEnabled(False)
                     self.handle = None
                 return
-            candidates = matching_windows(windows(), self.previous, self.token)
+            visible = [item for item in windows() if win32gui.IsWindowVisible(item[0])]
+            candidates = matching_windows(visible, self.previous, self.token)
             if len(candidates) == 1:
                 self.timer.stop()
                 self.embed(candidates[0])
