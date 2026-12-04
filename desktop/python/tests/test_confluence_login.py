@@ -136,3 +136,23 @@ def test_autofill_stays_on_the_exact_visible_https_form(
     finally:
         with qtbot.waitSignal(page.destroyed, timeout=5000):
             page.deleteLater()
+
+
+def test_login_script_never_fills_an_otp_field(qtbot, qapp) -> None:
+    scope = LoginScope("https://login.example.invalid", "/login.action")
+    page = QWebEnginePage(qapp)
+    html = (
+        '<form method="post" action="/challenge">'
+        '<input type="text" name="os_username">'
+        '<input type="password" name="password" autocomplete="one-time-code"></form>'
+    )
+    try:
+        with qtbot.waitSignal(page.loadFinished, timeout=5000) as loaded:
+            page.setHtml(html, QUrl(scope.origin + scope.path))
+        assert loaded.args == [True]
+        login = SourceLogin(scope, "synthetic-user", "synthetic-password")
+        assert _evaluate(qtbot, page, login_script(scope, login)) is False
+        assert _evaluate(qtbot, page, "document.querySelector('[name=password]').value") == ""
+    finally:
+        with qtbot.waitSignal(page.destroyed, timeout=5000):
+            page.deleteLater()

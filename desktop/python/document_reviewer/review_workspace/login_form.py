@@ -24,8 +24,11 @@ for (const form of document.forms) {
     const passwords = inputs.filter((input) => input.type === 'password');
     if (passwords.length !== 1) continue;
     const [password] = passwords;
-    if (!visible(password) || !permitted(password) ||
-        password.autocomplete.toLowerCase().includes('new-password')) continue;
+    const purpose = password.autocomplete.toLowerCase().split(/\s+/);
+    if (!visible(password) || !permitted(password) || purpose.includes('new-password') ||
+        purpose.includes('one-time-code') ||
+        !(purpose.includes('current-password') ||
+          /^(os_password|password|passwd|pass|j_password)$/i.test(password.name))) continue;
     const users = inputs.filter((input) => ['text', 'email'].includes(input.type) &&
         visible(input) && permitted(input) &&
         (input.autocomplete.toLowerCase().split(/\s+/).includes('username') ||
