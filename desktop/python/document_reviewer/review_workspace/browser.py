@@ -1,5 +1,6 @@
 """Qt WebEngine adapter. Each panel owns an ephemeral browser profile."""
 
+import logging
 from collections.abc import Sequence
 
 from PySide6.QtCore import QObject, QUrl, Signal
@@ -71,6 +72,8 @@ class SourcePage(QWebEnginePage):
         self, profile: QWebEngineProfile, view: QWebEngineView, policy: OriginPolicy
     ) -> None:
         super().__init__(profile, view)
+        self.console_levels: set[QWebEnginePage.JavaScriptConsoleMessageLevel] = set()
+        self.renderProcessTerminated.connect(self.log_renderer_exit)
         self.policy = policy
         self.newWindowRequested.connect(lambda request: self.blocked.emit())
         self.permissionRequested.connect(lambda permission: permission.deny())
@@ -96,6 +99,29 @@ class SourcePage(QWebEnginePage):
 
     def fresh_page(self, view: QWebEngineView) -> "SourcePage":
         return SourcePage(self.profile(), view, self.policy)
+
+    def log_renderer_exit(
+        self, reason: QWebEnginePage.RenderProcessTerminationStatus, code: int
+    ) -> None:
+        logging.getLogger("document_reviewer.diagnostics").warning(
+            "web_renderer_exit reason=%d code=%d", reason.value, code
+        )
+
+    def javaScriptConsoleMessage(
+        self,
+        level: QWebEnginePage.JavaScriptConsoleMessageLevel,
+        message: str,
+        lineNumber: int,
+        sourceID: str,
+    ) -> None:
+        if level in self.console_levels:
+            return
+        self.console_levels.add(level)
+        logger = logging.getLogger("document_reviewer.diagnostics")
+        if level == QWebEnginePage.JavaScriptConsoleMessageLevel.WarningMessageLevel:
+            logger.warning("web_js_warning")
+        elif level == QWebEnginePage.JavaScriptConsoleMessageLevel.ErrorMessageLevel:
+            logger.error("web_js_error")
 
     def acceptNavigationRequest(
         self, url: QUrl | str, navigation_type: QWebEnginePage.NavigationType, is_main_frame: bool
