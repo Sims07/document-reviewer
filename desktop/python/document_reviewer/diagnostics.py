@@ -21,9 +21,7 @@ _LOG_NAME = "diagnostics.log"
 class SafeEvents(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         return bool(
-            not record.exc_info
-            and not record.stack_info
-            and _EVENT.fullmatch(record.getMessage())
+            not record.exc_info and not record.stack_info and _EVENT.fullmatch(record.getMessage())
         )
 
 

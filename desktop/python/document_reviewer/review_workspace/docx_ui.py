@@ -1,7 +1,7 @@
 """Offline DOCX preview in a dedicated, network-denied profile."""
 
-from base64 import b64encode
 import logging
+from base64 import b64encode
 from collections.abc import Sequence
 from pathlib import Path
 

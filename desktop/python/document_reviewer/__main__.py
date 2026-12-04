@@ -3,6 +3,7 @@ import os
 import sys
 from contextlib import ExitStack
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -40,8 +41,8 @@ def main() -> int:
             else default_database_path()
         )
         diagnostics_dir = database.parent / "diagnostics"
-        diagnostics_available = (
-            not options.smoke and cleanup.enter_context(local_diagnostics(diagnostics_dir))
+        diagnostics_available = not options.smoke and cleanup.enter_context(
+            local_diagnostics(diagnostics_dir)
         )
         store = SQLiteFindingStore(database)
         findings = ReviewFindings(store, store, lambda: datetime.now().astimezone())
@@ -62,7 +63,7 @@ def main() -> int:
             window.statusBar().addPermanentWidget(panel)
         if diagnostics_available:
             button = QPushButton("Exporter les diagnostics…", window)
-            button.clicked.connect(lambda: save_diagnostics(window, diagnostics_dir))
+            button.clicked.connect(partial(save_diagnostics, window, diagnostics_dir))
             window.statusBar().addPermanentWidget(button)
         window.show()
         if options.smoke:
@@ -82,7 +83,9 @@ def save_diagnostics(window: Workspace, directory: Path) -> None:
     try:
         export_diagnostics(directory, Path(destination))
     except (OSError, ValueError):
-        QMessageBox.warning(window, "Diagnostics", "Export impossible. Choisissez un autre fichier.")
+        QMessageBox.warning(
+            window, "Diagnostics", "Export impossible. Choisissez un autre fichier."
+        )
     else:
         QMessageBox.information(window, "Diagnostics", "Diagnostics exportés localement.")
 
