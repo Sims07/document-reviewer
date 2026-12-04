@@ -589,4 +589,6 @@ class ReviewFindingsPanel(QWidget):
             and (finding.anchor.location is not None or finding.anchor.logical_position is not None)
             and not stale
         )
-        self.reassociate_button.setEnabled(editable and stale and self.selected_anchor() is not None)
+        self.reassociate_button.setEnabled(
+            editable and stale and self.selected_anchor() is not None
+        )
