@@ -42,8 +42,12 @@ ROOT_LAYERS = {
     "review_layout",
     "workspace_preferences",
     "diagnostics",
+    "desktop_shortcut",
 }
-ROOT_DEPENDENCIES = {"review_layout": {"workspace_preferences"}, "workspace_preferences": set()}
+ROOT_DEPENDENCIES = {
+    "review_layout": {"workspace_preferences"},
+    "workspace_preferences": set(),
+}
 
 
 def test_python_boundaries() -> None:
@@ -95,9 +99,13 @@ def test_python_boundaries() -> None:
                     continue
                 assert dependency in modules, (module, dependency)
                 graph[module].add(dependency)
+                target_parts = dependency.split(".")
+                if target_parts[-1] == "desktop_shortcut":
+                    assert layer == "__main__"
                 if layer in {"__main__", "shell"}:
                     continue
-                target_parts = dependency.split(".")
+                if layer == "desktop_shortcut":
+                    raise AssertionError("L’adaptateur Bureau ne dépend pas des contextes métier")
                 if layer in ROOT_DEPENDENCIES:
                     assert target_parts[-1] in ROOT_DEPENDENCIES[layer] | {"design_system"}
                     continue

@@ -5,7 +5,9 @@ from enum import StrEnum
 from functools import lru_cache
 
 from PySide6.QtCore import (
+    QBuffer,
     QByteArray,
+    QIODevice,
     QModelIndex,
     QPersistentModelIndex,
     QPointF,
@@ -171,6 +173,19 @@ def application_icon() -> QIcon:
             renderer.render(painter)
         icon.addPixmap(pixmap)
     return icon
+
+
+def shortcut_icon_bytes(icon: QIcon) -> bytes:
+    """Encode the same icon that is already installed on the application window."""
+    buffer = QBuffer()
+    pixmap = icon.pixmap(256, 256)
+    if (
+        pixmap.isNull()
+        or not buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+        or not pixmap.save(buffer, "ICO")
+    ):
+        raise ValueError("Impossible de préparer l’icône du raccourci.")
+    return bytes(buffer.data().data())
 
 
 def install(app: QApplication) -> None:

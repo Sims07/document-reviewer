@@ -91,7 +91,7 @@ def test_technical_diagnostics_are_only_in_the_global_help_menu(workspace, tmp_p
         "save_diagnostics",
         lambda window, directory: exports.append((window, directory)),
     )
-    desktop_entry.add_diagnostics_help(workspace, tmp_path)
+    desktop_entry.add_desktop_help(workspace, tmp_path)
     workspace.show()
 
     buttons = workspace.statusBar().findChildren(QPushButton)
@@ -103,6 +103,22 @@ def test_technical_diagnostics_are_only_in_the_global_help_menu(workspace, tmp_p
     assert not exports
     action.trigger()
     assert exports == [(workspace, tmp_path)]
+
+
+def test_help_creates_the_shortcut_only_when_selected(workspace, tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        desktop_entry, "save_desktop_shortcut", lambda window, root: calls.append((window, root))
+    )
+    desktop_entry.add_desktop_help(workspace, None, tmp_path)
+    assert not calls
+    (help_button,) = workspace.statusBar().findChildren(QPushButton)
+    menu = help_button.menu()
+    assert menu is not None
+    (shortcut,) = menu.actions()
+    assert shortcut.text() == "Créer un raccourci sur le Bureau"
+    shortcut.trigger()
+    assert calls == [(workspace, tmp_path)]
 
 
 def test_minimize_restore_does_not_close_or_change_documents(workspace, caplog, qtbot):
