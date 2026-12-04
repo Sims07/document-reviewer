@@ -26,7 +26,8 @@ from .review_campaign.api import CampaignId, DalId, ReviewItemSummary, ReviewSta
 from .review_campaign.application import CampaignService, MissingDocumentError
 from .review_campaign.ui import CampaignHome
 from .review_findings.adapters.excel_exporter import OpenpyxlReadingSheetWriter
-from .review_findings.api import PersistenceError
+from .review_findings.adapters.word_comments import read_word_comments
+from .review_findings.api import PersistenceError, ReviewFinding
 from .review_findings.application import ReviewFindings, campaign_export_targets
 from .review_findings.domain import DocumentAnchor, PageProvenance
 from .review_findings.ui import ReviewFindingsPanel
@@ -111,6 +112,8 @@ class Workspace(QMainWindow):
         store = SQLiteCampaignStore(database)
         self.references = SQLiteReferenceCatalog(database)
         self.campaigns = CampaignService(store, self.references, LocalDocumentInspector())
+        if findings is not None:
+            findings.word_comments = self._saved_word_findings
         self.home = CampaignHome(
             self.campaigns,
             self._count_findings if findings is not None else None,
@@ -267,6 +270,8 @@ class Workspace(QMainWindow):
         )
 
     def _native_released(self) -> None:
+        if self.findings_panel is not None:
+            self.findings_panel.refresh()
         self.reader.tabs.setCurrentWidget(self.reader.preview)
         self.reader.tabs.setTabEnabled(self.reader.tabs.indexOf(self.native_word), False)
         self.document.open_button.setEnabled(
@@ -355,12 +360,27 @@ class Workspace(QMainWindow):
             panel.set_zoom(100, persist=False)
         status(self.message, "Préférences d’affichage réinitialisées.", "success")
 
+    def _saved_word_findings(
+        self, campaign_id: CampaignId, dal_id: DalId
+    ) -> list[ReviewFinding]:
+        item = next(
+            (item for item in self.campaigns.dashboard(campaign_id) if item.dal_id == dal_id),
+            None,
+        )
+        if item is None:
+            return []
+        revision = DocumentRevisionId(item.revision_id)
+        path = self.word_copies.path_for(campaign_id, dal_id, revision)
+        if not path.exists():
+            return []
+        return read_word_comments(path, campaign_id, dal_id, revision)
+
     def _count_findings(self, campaign_id: CampaignId, dal_id: DalId) -> int | None:
         if self.review_findings is None:
             return None
         try:
             return len(self.review_findings.list_for_dal(campaign_id, dal_id))
-        except PersistenceError:
+        except (PersistenceError, OSError, ValueError):
             return None
 
     def _reading_key(self) -> str | None:
@@ -394,6 +414,8 @@ class Workspace(QMainWindow):
 
     def toggle_findings(self) -> None:
         if self.findings_dock is not None:
+            if not self.findings_dock.isVisible() and self.findings_panel is not None:
+                self.findings_panel.refresh()
             self.findings_dock.setVisible(not self.findings_dock.isVisible())
 
     def remember_campaign(self, campaign_id: object) -> None:
@@ -663,12 +685,20 @@ class Workspace(QMainWindow):
         if not items:
             status(self.message, "Cette campagne ne contient aucun DAL.", "error")
             return
-        stale_count = sum(
-            finding.anchor is not None
-            and finding.revision_id != DocumentRevisionId(item.revision_id)
-            for item in items
-            for finding in self.review_findings.list_for_dal(campaign_id, item.dal_id)
-        )
+        try:
+            stale_count = sum(
+                finding.anchor is not None
+                and finding.revision_id != DocumentRevisionId(item.revision_id)
+                for item in items
+                for finding in self.review_findings.list_for_dal(campaign_id, item.dal_id)
+            )
+        except (PersistenceError, OSError, ValueError):
+            status(
+                self.message,
+                "Impossible de lire toutes les remarques. Enregistrez puis fermez Word et réessayez.",
+                "error",
+            )
+            return
         if stale_count:
             status(
                 self.message,
@@ -708,7 +738,7 @@ class Workspace(QMainWindow):
                 overwrite=overwrite,
             )
             status(self.message, f"{len(exports)} fiches de lecture générées.", "success")
-        except (OSError, ValueError) as error:
+        except (OSError, ValueError, PersistenceError) as error:
             status(
                 self.message,
                 f"Les fiches de lecture n’ont pas pu être créées : {error}",

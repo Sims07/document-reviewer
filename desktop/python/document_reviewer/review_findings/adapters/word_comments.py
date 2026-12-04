@@ -126,7 +126,10 @@ def read_word_comments(
             result.append(
                 ReviewFinding(
                     id=FindingId(
-                        uuid5(NAMESPACE_URL, f"word:{campaign_id}:{dal_id}:{revision_id}:{identifier}")
+                        uuid5(
+                            NAMESPACE_URL,
+                            f"word:{campaign_id}:{dal_id}:{revision_id}:{identifier}",
+                        )
                     ),
                     campaign_id=campaign_id,
                     dal_id=dal_id,

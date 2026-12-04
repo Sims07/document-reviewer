@@ -184,9 +184,7 @@ class ReviewFindings:
         if not overwrite and any(path.exists() for path in targets):
             raise DestinationExistsError("At least one campaign FDL already exists")
         # Read all inputs before creating any workbook; use one snapshot per DAL.
-        snapshots = [
-            self.list_for_dal(campaign_id, dal_id) for dal_id, _ in dal_sources
-        ]
+        snapshots = [self.list_for_dal(campaign_id, dal_id) for dal_id, _ in dal_sources]
         exports = []
         for (dal_id, source_filename), target, findings in zip(
             dal_sources, targets, snapshots, strict=True
@@ -194,9 +192,7 @@ class ReviewFindings:
             sheet = build_reading_sheet(findings, source_filename=source_filename)
             path = writer.write(sheet, target, overwrite=overwrite)
             exports.append(
-                ReadingSheetExport(
-                    str(path), campaign_id, dal_id, len(findings)
-                )
+                ReadingSheetExport(str(path), campaign_id, dal_id, len(findings))
             )
         return exports
 
