@@ -9,6 +9,7 @@ import pytest
 
 from experiments.word_native import (
     WORD_NS,
+    attachment_confirmed,
     count_comments,
     create_sample,
     has_visible_word_window,
@@ -35,6 +36,13 @@ def test_hidden_office_window_does_not_block_probe() -> None:
     assert not has_visible_word_window(windows, {2})
     assert has_visible_word_window(windows, {1, 2})
     assert matching_windows([(1, "OpusApp", "DR-Word-B-test")], {1}, "DR-Word-B-test") == []
+
+
+def test_attachment_can_be_confirmed_by_same_native_root() -> None:
+    assert attachment_confirmed(True, 12, 34)
+    assert attachment_confirmed(False, 34, 34)
+    assert not attachment_confirmed(False, 12, 34)
+    assert not attachment_confirmed(False, 0, 0)
 
 
 def test_generated_sample_and_persisted_comments(tmp_path: Path) -> None:
