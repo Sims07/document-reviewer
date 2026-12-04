@@ -1,3 +1,4 @@
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 from uuid import UUID
@@ -44,3 +45,26 @@ class ReferenceCatalog(Protocol):
     ) -> None: ...
     def remove_reference(self, kind: str, item_id: UUID) -> None: ...
     def references(self, item_id: UUID) -> tuple[str | None, str | None]: ...
+
+
+@dataclass(frozen=True)
+class LoginScope:
+    origin: str
+    path: str
+
+
+@dataclass(frozen=True)
+class SourceLogin:
+    scope: LoginScope
+    username: str = field(repr=False)
+    password: str = field(repr=False)
+
+
+class CredentialStoreError(Exception):
+    """The operating-system credential store could not complete its operation."""
+
+
+class SourceCredentialStore(Protocol):
+    def load(self) -> SourceLogin | None: ...
+    def save(self, login: SourceLogin) -> None: ...
+    def forget(self) -> None: ...
