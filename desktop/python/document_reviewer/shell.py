@@ -5,8 +5,15 @@ from functools import partial
 from pathlib import Path
 from uuid import UUID
 
-from PySide6.QtCore import QObject, QSignalBlocker, QSize, QStandardPaths, Qt, QTimer
-from PySide6.QtGui import QAction, QCloseEvent, QKeyEvent, QKeySequence, QShortcut
+from PySide6.QtCore import QEvent, QObject, QSignalBlocker, QSize, QStandardPaths, Qt, QTimer
+from PySide6.QtGui import (
+    QAction,
+    QCloseEvent,
+    QKeyEvent,
+    QKeySequence,
+    QShortcut,
+    QWindowStateChangeEvent,
+)
 from PySide6.QtWidgets import (
     QComboBox,
     QDockWidget,
@@ -30,6 +37,7 @@ from .design_system import (
     heading,
     status,
 )
+from .diagnostics import LOG
 from .review_campaign.adapters import LocalDocumentInspector, SQLiteCampaignStore
 from .review_campaign.api import CampaignId, DalId, ReviewItemSummary, ReviewStatus
 from .review_campaign.application import CampaignService, MissingDocumentError
@@ -666,6 +674,22 @@ class Workspace(QMainWindow):
                 "error",
             )
 
+    def _logged_word_state(self) -> str:
+        if self.document.attached():
+            return "attached"
+        return "opening" if self.document.busy() else "inactive"
+
+    def changeEvent(self, event: QEvent) -> None:
+        if isinstance(event, QWindowStateChangeEvent):
+            was_minimized = bool(event.oldState() & Qt.WindowState.WindowMinimized)
+            if was_minimized != self.isMinimized() and hasattr(self, "document"):
+                LOG.info(
+                    "window_%s word=%s",
+                    "minimized" if self.isMinimized() else "restored",
+                    self._logged_word_state(),
+                )
+        super().changeEvent(event)
+
     def closeEvent(self, event: QCloseEvent) -> None:
         if not self._can_leave_native_word():
             event.ignore()
@@ -673,3 +697,5 @@ class Workspace(QMainWindow):
         if not self.preferences.sync():
             status(self.message, "Impossible d’enregistrer les préférences d’affichage.", "error")
         super().closeEvent(event)
+        if event.isAccepted():
+            LOG.info("window_close_accepted word=%s", self._logged_word_state())

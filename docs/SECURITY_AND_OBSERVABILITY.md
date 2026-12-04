@@ -54,7 +54,9 @@ Port fournisseur ; implémentations locales/distantes interchangeables. Versionn
 
 Le journal rotatif (3 fichiers de 256 Kio au maximum environ) conserve les événements
 techniques autorisés : ouverture/fermeture de session, marqueur d’arrêt précédent
-suspect, exception Python sans contenu, sévérité JavaScript par page et terminaison
+suspect, réduction/restauration de la fenêtre et demande de fermeture acceptée,
+état de Word limité à trois catégories (intégré, en ouverture, inactif),
+exception Python sans contenu, sévérité JavaScript par page et terminaison
 WebEngine avec codes numériques. Les messages, URL, piles et contenus bruts ne sont
 pas enregistrés. Le marqueur d’arrêt est indicatif, pas une preuve de crash natif.
 L’export explicite via la barre d’état revalide les catégories autorisées et reste local.
