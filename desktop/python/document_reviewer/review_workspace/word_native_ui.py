@@ -133,7 +133,9 @@ class NativeWordPane(QWidget):
         if self.handle is not None:
             if not win32gui.IsWindow(self.handle):
                 self.clear_container()
-                status(self.message, "Word fermé. Les modifications enregistrées restent dans le DAL.")
+                status(
+                    self.message, "Word fermé. Les modifications enregistrées restent dans le DAL."
+                )
                 self.released.emit()
             return
         if self.path is not None:

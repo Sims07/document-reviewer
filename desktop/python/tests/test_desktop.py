@@ -357,12 +357,29 @@ def test_workspace_restores_selected_campaign_and_dal(qtbot, tmp_path, monkeypat
         assert opened == [source.resolve()]
         assert not (tmp_path / "word-review-copies").exists()
         assert opened[0].read_bytes() == source.read_bytes()
-        synthetic_docx(source, "<w:p><w:r><w:t>Edited DAL</w:t></w:r></w:p>")
+        synthetic_docx(
+            source,
+            '<w:p><w:commentRangeStart w:id="7"/><w:r><w:t>Edited DAL</w:t></w:r>'
+            '<w:commentRangeEnd w:id="7"/></w:p>',
+        )
+        with ZipFile(source, "a") as archive:
+            archive.writestr(
+                "word/comments.xml",
+                '<w:comments xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+                '<w:comment w:id="7" w:author="Alice" w:date="2026-12-04T08:00:00Z">'
+                "<w:p><w:r><w:t>Commentaire synthétique</w:t></w:r></w:p>"
+                "</w:comment></w:comments>",
+            )
         window.document.released.emit()
         assert window.current_selection.revision_id != item.revision.revision_id
-        assert window.current_selection.revision_id == window.campaigns.get_item(
-            item.item_id
-        ).revision.revision_id
+        assert (
+            window.current_selection.revision_id
+            == window.campaigns.get_item(item.item_id).revision.revision_id
+        )
+        findings = window._saved_word_findings(item.campaign_id, item.dal_id)
+        assert len(findings) == 1
+        assert findings[0].text == "Commentaire synthétique"
+        assert findings[0].revision_id == window.current_selection.revision_id
         for source_panel in window.sources.values():
             source_panel.view.stop()
 

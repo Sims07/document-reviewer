@@ -537,7 +537,11 @@ class Workspace(QMainWindow):
             return
         try:
             for item in items:
-                self.campaigns.refresh_file(item.item_id)
+                if item.item_id == self.current_id:
+                    if not self._refresh_current_revision():
+                        return
+                else:
+                    self.campaigns.refresh_file(item.item_id)
             items = self.campaigns.dashboard(campaign_id)
             stale_count = sum(
                 finding.anchor is not None

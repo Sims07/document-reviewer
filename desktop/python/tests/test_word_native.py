@@ -1,9 +1,6 @@
 from pathlib import Path
 
-from document_reviewer.review_workspace.word_native_ui import (
-    NativeWordPane,
-    select_word_window,
-)
+from document_reviewer.review_workspace.word_native_ui import NativeWordPane, select_word_window
 
 
 def test_only_selects_unique_new_word_window() -> None:
