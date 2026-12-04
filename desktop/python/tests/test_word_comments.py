@@ -21,21 +21,18 @@ NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 
 
 def write_copy(path: Path, text: str | None) -> None:
+    marker_start = "<w:commentRangeStart w:id='7'/>" if text is not None else ""
+    marker_end = "<w:commentRangeEnd w:id='7'/>" if text is not None else ""
+    body = f"<w:p>{marker_start}<w:r><w:t>Passage</w:t></w:r>{marker_end}</w:p>"
+    document = f"<w:document xmlns:w='{NS}'><w:body>{body}</w:body></w:document>"
     with ZipFile(path, "w") as archive:
-        marker_start = '<w:commentRangeStart w:id="7"/>' if text is not None else ""
-        marker_end = '<w:commentRangeEnd w:id="7"/>' if text is not None else ""
-        archive.writestr(
-            "word/document.xml",
-            f'<w:document xmlns:w="{NS}"><w:body><w:p>{marker_start}'
-            f'<w:r><w:t>Passage</w:t></w:r>{marker_end}</w:p></w:body></w:document>',
-        )
+        archive.writestr("word/document.xml", document)
         if text is not None:
-            archive.writestr(
-                "word/comments.xml",
-                f'<w:comments xmlns:w="{NS}"><w:comment w:id="7" w:author="Alice" '
-                'w:date="2026-12-04T08:00:00Z"><w:p><w:r>'
-                f'<w:t>{text}</w:t></w:r></w:p></w:comment></w:comments>',
-            )
+            content = f"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>"
+            metadata = "w:id='7' w:author='Alice' w:date='2026-12-04T08:00:00Z'"
+            comment = f"<w:comment {metadata}>{content}</w:comment>"
+            comments = f"<w:comments xmlns:w='{NS}'>{comment}</w:comments>"
+            archive.writestr("word/comments.xml", comments)
 
 
 def test_word_comments_projection_tracks_edits_and_deletions(tmp_path: Path) -> None:
