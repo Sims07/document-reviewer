@@ -30,6 +30,8 @@ Le DAL ouvre ses deux références lors de la reprise de la relecture. L’icôn
 
 **Connexion Confluence facultative.** Si votre entreprise autorise la mémorisation, ouvrez la page de connexion dans le panneau Confluence, puis **⋯ → Mémoriser la connexion Confluence…**. Vérifiez l’adresse, saisissez l’identifiant et le mot de passe dans la fenêtre locale, puis cliquez sur « Enregistrer dans le coffre Windows ». Un message confirme la mémorisation. La même page de connexion, y compris les deux variantes natives de la même instance Confluence, est ensuite préremplie quand son formulaire est reconnu ; cliquez vous-même sur le bouton de connexion. Si le formulaire apparaît tardivement, utilisez **⋯ → Préremplir la connexion Confluence**.
 
+**Validation automatique facultative.** Après avoir mémorisé la connexion, ouvrez **⋯ → Connexion automatique Confluence…**, confirmez, puis actualisez la page si elle est déjà ouverte. Document Reviewer valide le formulaire natif après l’avoir rempli. Si la connexion échoue, l’application ne réessaie pas en boucle : terminez la connexion à la main. Le même menu permet de désactiver la validation et de conserver le préremplissage. Les connexions déjà mémorisées ne sont pas validées automatiquement avant votre accord.
+
 Le coffre enregistre une seule connexion par compte Windows sur ce poste, hors base et hors sauvegarde de Document Reviewer. **⋯ → Oublier la connexion Confluence…** la supprime sans déconnecter la session déjà ouverte. Les sessions restent uniquement en mémoire. Les fenêtres SSO séparées, connexions sans mot de passe et formulaires non compatibles restent manuels. Les sites, certificats et politiques du poste ne sont pas modifiés. Voir [ADR-0013](../../docs/adr/0013-confluence-credentials.md).
 
 

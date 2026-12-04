@@ -121,6 +121,7 @@ class SourcePanel(QWidget):
             self.toolbar.command(
                 "Préremplir la connexion Confluence", lambda: login.fill(interactive=True)
             )
+            self.toolbar.command("Connexion automatique Confluence…", login.configure_auto_submit)
             self.toolbar.command("Oublier la connexion Confluence…", login.forget)
         self.review_blocked = self.toolbar.command(
             "Examiner un site bloqué…", self.review_blocked_site
@@ -615,6 +616,8 @@ class SourcePanel(QWidget):
             self.restore_error = reason
         elif self.page_ready and self.reference is not None and page.url() == QUrl(self.reference):
             self.restore_error = None
+            if self.login_controls is not None:
+                self.login_controls.reference_restored()
         if self.reference is None and not self.page_ready and not self.blocked:
             self._update_actions()
             status(self.message, "Non associé · chargement impossible. Réessayez.", "error")

@@ -32,7 +32,10 @@ class WindowsConfluenceCredentialStore:
             parts = (scope["origin"], scope["path"], value["username"], value["password"])
             if not all(isinstance(part, str) and part for part in parts):
                 raise ValueError
-            return SourceLogin(LoginScope(parts[0], parts[1]), parts[2], parts[3])
+            auto_submit = value.get("auto_submit", False)
+            if not isinstance(auto_submit, bool):
+                raise ValueError
+            return SourceLogin(LoginScope(parts[0], parts[1]), parts[2], parts[3], auto_submit)
         except (KeyError, TypeError, ValueError):
             raise CredentialStoreError from None
 

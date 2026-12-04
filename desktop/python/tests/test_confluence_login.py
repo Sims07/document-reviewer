@@ -1,3 +1,4 @@
+import json
 import sys
 from types import SimpleNamespace
 from uuid import uuid4
@@ -5,7 +6,7 @@ from uuid import uuid4
 import pytest
 from PySide6.QtCore import QUrl
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineScript
-from PySide6.QtWidgets import QDialog, QLineEdit, QWidget
+from PySide6.QtWidgets import QDialog, QLineEdit, QMessageBox, QWidget
 
 from document_reviewer.review_workspace import credential_store
 from document_reviewer.review_workspace.credential_store import WindowsConfluenceCredentialStore
@@ -64,6 +65,19 @@ def test_windows_vault_roundtrip_uses_local_persistence_and_handles_absence(monk
     assert "synthetic-password" not in repr(login)
     vault.save(login)
     assert vault.load() == login
+    legacy = {
+        "scope": {"origin": scope.origin, "path": scope.path},
+        "username": login.username,
+        "password": login.password,
+    }
+    write(
+        {"TargetName": credential_store._TARGET, "Persist": 2, "CredentialBlob": json.dumps(legacy)}
+    )
+    assert vault.load() == login
+    automatic_login = SourceLogin(scope, login.username, login.password, auto_submit=True)
+    vault.save(automatic_login)
+    assert vault.load() == automatic_login
+    vault.save(login)
     with pytest.raises(CredentialStoreError):
         vault.save(SourceLogin(scope, "x", "é" * 2560))
     assert vault.load() == login
@@ -277,3 +291,122 @@ def test_real_windows_vault_roundtrip_uses_an_isolated_synthetic_entry(monkeypat
     finally:
         WindowsConfluenceCredentialStore().forget()
     assert WindowsConfluenceCredentialStore().load() is None
+
+
+@pytest.mark.parametrize(
+    ("action", "extra", "buttons", "expected"),
+    [
+        ("/wiki/dologin.action", "", '<input type="submit" name="login">', "submitted"),
+        ("/wiki/login.action", "", '<button name="login">Log in</button>', "submitted"),
+        ("/other/dologin.action", "", '<button name="login">Log in</button>', True),
+        ("https://other.example.invalid/wiki/dologin.action", "", "<button>Log in</button>", False),
+        ("/wiki/dologin.action", '<input name="otp">', "<button>Log in</button>", True),
+        (
+            "/wiki/dologin.action",
+            '<div class="g-recaptcha"></div>',
+            "<button>Log in</button>",
+            True,
+        ),
+        ("/wiki/dologin.action", "", "<button>Log in</button><button>Other</button>", True),
+        ("/wiki/dologin.action", "", "<button disabled>Log in</button>", True),
+        (
+            "/wiki/dologin.action",
+            "",
+            '<button formaction="/other/login.action">Log in</button>',
+            False,
+        ),
+    ],
+)
+def test_auto_submit_uses_the_unique_native_post_in_qt(
+    qtbot, qapp, action, extra, buttons, expected
+):
+    scope = LoginScope("https://login.example.invalid", "/wiki/login.action")
+    login = SourceLogin(scope, "synthetic-user", "synthetic-password", auto_submit=True)
+    page = QWebEnginePage(qapp)
+    html = (
+        f'<form method="post" action="{action}" '
+        """onsubmit="document.body.dataset.submitter = event.submitter.name; return false">"""
+        '<input type="text" name="os_username" required>'
+        '<input type="password" name="os_password" required>'
+        f"{extra}{buttons}</form>"
+    )
+    try:
+        with qtbot.waitSignal(page.loadFinished, timeout=5000) as loaded:
+            page.setHtml(html, QUrl(scope.origin + scope.path))
+        assert loaded.args == [True]
+        world = QWebEngineScript.ScriptWorldId.ApplicationWorld.value
+        script = login_script(scope, login, submit=True)
+        assert _evaluate(qtbot, page, script, world) == expected
+        assert _evaluate(qtbot, page, "document.body.dataset.submitter || 'not-submitted'") == (
+            "login" if expected == "submitted" else "not-submitted"
+        )
+        assert _evaluate(qtbot, page, script, world) is False
+    finally:
+        with qtbot.waitSignal(page.destroyed, timeout=5000):
+            page.deleteLater()
+
+
+def test_refused_login_is_not_resubmitted_on_the_next_load(qtbot, monkeypatch):
+    owner = QWidget()
+    qtbot.addWidget(owner)
+    scope = LoginScope("https://login.example.invalid", "/wiki/login.action")
+    login = SourceLogin(scope, "synthetic-user", "synthetic-password", auto_submit=True)
+    submissions = []
+
+    def run(script, world, callback):
+        is_submit = "requestSubmit" in script
+        if login.password in script:
+            submissions.append(is_submit)
+        callback("submitted" if is_submit else True)
+
+    page = SimpleNamespace(runJavaScript=run)
+    controls = SourceLoginControls(
+        owner, lambda: None, SimpleNamespace(load=lambda: login), lambda: None
+    )
+    monkeypatch.setattr(controls, "_active", lambda: (page, scope))
+    controls.fill()
+    controls.fill()  # Login page returned by the server, e.g. after a failed password.
+    assert submissions == [True, False]
+    controls.reference_restored()
+    controls.fill()
+    assert submissions == [True, False, True]
+    controls.fill(interactive=True)
+    assert submissions == [True, False, True, False]
+
+
+def test_auto_submit_requires_distinct_opt_in():
+    scope = LoginScope("https://login.example.invalid", "/wiki/login.action")
+    login = SourceLogin(scope, "synthetic-user", "synthetic-password")
+    with pytest.raises(ValueError):
+        login_script(scope, login, submit=True)
+
+
+def test_auto_submit_can_be_enabled_and_disabled_without_reentering_credentials(qtbot, monkeypatch):
+    owner = QWidget()
+    qtbot.addWidget(owner)
+    scope = LoginScope("https://login.example.invalid", "/wiki/login.action")
+    original = SourceLogin(scope, "synthetic-user", "synthetic-password")
+    saved = [original]
+    controls = SourceLoginControls(
+        owner,
+        lambda: None,
+        SimpleNamespace(load=lambda: saved[-1], save=saved.append),
+        lambda: None,
+    )
+    decisions = iter(
+        [
+            QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes,
+            QMessageBox.StandardButton.Yes,
+        ]
+    )
+    monkeypatch.setattr(QMessageBox, "question", lambda *args: next(decisions))
+    notices = []
+    monkeypatch.setattr(QMessageBox, "information", lambda *args: notices.append(args[-1]))
+    controls.configure_auto_submit()
+    assert saved == [original]
+    controls.configure_auto_submit()
+    assert saved[-1] == SourceLogin(scope, original.username, original.password, auto_submit=True)
+    controls.configure_auto_submit()
+    assert saved[-1] == original
+    assert len(notices) == 2
