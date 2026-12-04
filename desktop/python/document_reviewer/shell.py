@@ -5,9 +5,12 @@ from ctypes.wintypes import MSG
 from functools import partial
 from pathlib import Path
 from uuid import UUID
+from weakref import ref
 
 from PySide6.QtCore import (
+    QAbstractNativeEventFilter,
     QByteArray,
+    QCoreApplication,
     QEvent,
     QObject,
     QSignalBlocker,
@@ -235,6 +238,11 @@ class Workspace(QMainWindow):
         self.statusBar().addWidget(self.message)
         self._update_actions()
         self._restore_selection()
+        app = QCoreApplication.instance()
+        if sys.platform == "win32" and app is not None:
+            word_minimize_filter = _WindowsWordMinimizeFilter(self)
+            app.installNativeEventFilter(word_minimize_filter)
+            self.destroyed.connect(lambda: app.removeNativeEventFilter(word_minimize_filter))
 
     def reopen_word(self) -> None:
         if self.current_id is not None:
@@ -694,28 +702,6 @@ class Workspace(QMainWindow):
         )
         return False
 
-    def nativeEvent(
-        self, eventType: QByteArray | bytes | bytearray | memoryview, message: int
-    ) -> object:
-        if (
-            sys.platform == "win32"
-            and eventType == b"windows_generic_MSG"
-            and message
-            and hasattr(self, "document")
-            and self.document.attached()
-        ):
-            import win32con
-
-            command = MSG.from_address(int(message))
-            if (
-                command.message == win32con.WM_SYSCOMMAND
-                and (command.wParam & 0xFFF0) == win32con.SC_MINIMIZE
-            ):
-                # The caption button can be intercepted before Qt hides its foreign HWND.
-                if not self._detach_word_for_minimize():
-                    return True, 0
-        return super().nativeEvent(eventType, message)
-
     def _protect_minimized_window(self, previous: Qt.WindowState) -> None:
         # Some Windows paths (e.g. taskbar/workspace controls) do not send SC_MINIMIZE.
         if self.isMinimized() and self.document.attached() and not self._detach_word_for_minimize():
@@ -749,3 +735,36 @@ class Workspace(QMainWindow):
         super().closeEvent(event)
         if event.isAccepted():
             LOG.info("window_close_accepted word=%s", self._logged_word_state())
+
+
+class _WindowsWordMinimizeFilter(QAbstractNativeEventFilter):
+    """Catch the native command before Qt's window-specific state handling."""
+
+    def __init__(self, workspace: Workspace) -> None:
+        super().__init__()
+        self._workspace = ref(workspace)
+
+    def nativeEventFilter(
+        self, event_type: QByteArray | bytes | bytearray | memoryview, message: int
+    ) -> tuple[bool, int]:
+        workspace = self._workspace()
+        if (
+            workspace is None
+            or not workspace.document.attached()
+            or bytes(event_type) not in (b"windows_generic_MSG", b"windows_dispatcher_MSG")
+            or not message
+        ):
+            return False, 0
+        import win32con
+
+        command = MSG.from_address(int(message))
+        if (
+            command.message != win32con.WM_SYSCOMMAND
+            or (command.wParam & 0xFFF0) != win32con.SC_MINIMIZE
+        ):
+            return False, 0
+        window = workspace.windowHandle()
+        if window is None or int(window.winId()) != command.hWnd:
+            return False, 0
+        # A refusal consumes the command, leaving the workspace visible.
+        return not workspace._detach_word_for_minimize(), 0
