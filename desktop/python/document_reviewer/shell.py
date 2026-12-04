@@ -128,7 +128,9 @@ class Workspace(QMainWindow):
         self.navigation_label.setSizePolicy(
             QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
         )
-        self.back_button = self.toolbar.command("Tableau de bord", self.show_home, "Retour aux DAL")
+        self.back_button = self.toolbar.command(
+            "Tableau de bord", self.return_to_campaign, "Retour aux DAL"
+        )
         self.findings_action = self.toolbar.command(
             "Remarques", self.toggle_findings, "Remarques", follow_label=True
         )
@@ -215,14 +217,18 @@ class Workspace(QMainWindow):
         self._update_actions(item.status)
         return True
 
+    def word_close_blocker(self) -> str | None:
+        if self.document.attached():
+            return "Word est ouvert. Enregistrez le DAL puis fermez Word, ou détachez-le."
+        if self.document.busy():
+            return "Word est en cours d’ouverture. Réessayez quand le DAL est affiché."
+        return None
+
     def _can_leave_native_word(self) -> bool:
-        if not self.document.busy():
+        reason = self.word_close_blocker()
+        if reason is None:
             return True
-        status(
-            self.message,
-            "Enregistrez puis fermez le document dans Word, ou détachez-le, avant de continuer.",
-            "error",
-        )
+        status(self.message, reason, "error")
         return False
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
@@ -424,6 +430,23 @@ class Workspace(QMainWindow):
         self.stack.setCurrentIndex(1)
         self._update_actions(item.status)
         self.document.start(path)
+
+    def return_to_campaign(self) -> None:
+        detached = self.document.attached()
+        if detached and not self.document.detach():
+            status(
+                self.message,
+                "Word n’a pas pu être détaché. Enregistrez et fermez Word avant de revenir.",
+                "error",
+            )
+            return
+        self.show_home()
+        if detached and self.stack.currentIndex() == 0:
+            status(
+                self.home.message,
+                "Word a été détaché. Enregistrez vos modifications dans Word.",
+                "success",
+            )
 
     def show_home(self) -> None:
         if not self._can_leave_native_word():

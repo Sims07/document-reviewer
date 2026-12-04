@@ -741,3 +741,46 @@ def test_renderer_failure_isolated_and_explicit_recovery(workspace):
     panel.renderer_terminated(old, reason, 1)
     assert not panel.renderer_failed
     assert workspace.references.references(item) == (None, address)
+
+
+def test_back_to_campaign_detaches_word_without_finishing_the_item(
+    workspace, monkeypatch, tmp_path
+):
+    from document_reviewer.review_campaign.api import ReviewStatus
+
+    service = workspace.campaigns
+    product = service.create_product("Produit synthétique")
+    version = service.create_version(product.product_id, "v1")
+    campaign = service.create_campaign(version.version_id, "Campagne synthétique")
+    source = synthetic_docx(tmp_path / "DAL navigation.docx")
+    item = service.import_documents(campaign.campaign_id, [source])[0]
+    workspace.home.refresh_products()
+    workspace.open_item(item.item_id)
+    before = source.read_bytes()
+    native = workspace.document
+    monkeypatch.setattr(native, "attached", lambda: True)
+
+    def rejected():
+        return False
+
+    monkeypatch.setattr(native, "detach", rejected)
+    workspace.back_button.trigger()
+    assert workspace.stack.currentIndex() == 1
+    assert workspace.current_id == item.item_id
+    assert "n’a pas pu être détaché" in workspace.message.text()
+
+    detached = []
+
+    def succeeds():
+        detached.append(item.item_id)
+        monkeypatch.setattr(native, "attached", lambda: False)
+        return True
+
+    monkeypatch.setattr(native, "detach", succeeds)
+    workspace.back_button.trigger()
+    assert detached == [item.item_id]
+    assert workspace.stack.currentIndex() == 0
+    assert workspace.current_id is None
+    assert service.get_item(item.item_id).status == ReviewStatus.IN_PROGRESS
+    assert source.read_bytes() == before
+    assert "Word a été détaché" in workspace.home.message.text()
