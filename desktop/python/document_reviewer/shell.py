@@ -1,16 +1,12 @@
 """Desktop composition root for campaigns and the three-pane review workspace."""
 
 import sys
-from ctypes.wintypes import MSG
 from functools import partial
 from pathlib import Path
 from uuid import UUID
 from weakref import ref
 
 from PySide6.QtCore import (
-    QAbstractNativeEventFilter,
-    QByteArray,
-    QCoreApplication,
     QEvent,
     QObject,
     QSignalBlocker,
@@ -238,11 +234,7 @@ class Workspace(QMainWindow):
         self.statusBar().addWidget(self.message)
         self._update_actions()
         self._restore_selection()
-        app = QCoreApplication.instance()
-        if sys.platform == "win32" and app is not None:
-            word_minimize_filter = _WindowsWordMinimizeFilter(self)
-            app.installNativeEventFilter(word_minimize_filter)
-            self.destroyed.connect(lambda: app.removeNativeEventFilter(word_minimize_filter))
+        self._native_minimize_hook = _install_windows_minimize_hook(self)
 
     def reopen_word(self) -> None:
         if self.current_id is not None:
@@ -737,35 +729,42 @@ class Workspace(QMainWindow):
             LOG.info("window_close_accepted word=%s", self._logged_word_state())
 
 
-class _WindowsWordMinimizeFilter(QAbstractNativeEventFilter):
-    """Catch the native command before Qt's window-specific state handling."""
+def _install_windows_minimize_hook(workspace: Workspace) -> object | None:
+    """Subclass only our own Win32 window, before the original Qt procedure."""
+    if sys.platform != "win32":
+        return None
+    from ctypes import WINFUNCTYPE, c_size_t, c_ssize_t, windll
+    from ctypes.wintypes import BOOL, HWND, LPARAM, UINT, WPARAM
 
-    def __init__(self, workspace: Workspace) -> None:
-        super().__init__()
-        self._workspace = ref(workspace)
+    import win32con
 
-    def nativeEventFilter(
-        self, event_type: QByteArray | bytes | bytearray | memoryview, message: int
-    ) -> tuple[bool, int]:
-        workspace = self._workspace()
-        tag = event_type.data() if isinstance(event_type, QByteArray) else bytes(event_type)
-        if (
-            workspace is None
-            or not workspace.document.attached()
-            or tag not in (b"windows_generic_MSG", b"windows_dispatcher_MSG")
-            or not message
-        ):
-            return False, 0
-        import win32con
+    proc_type = WINFUNCTYPE(c_ssize_t, HWND, UINT, WPARAM, LPARAM, c_size_t, c_size_t)
+    controls = windll.comctl32
+    install = controls.SetWindowSubclass
+    install.argtypes = [HWND, proc_type, c_size_t, c_size_t]
+    install.restype = BOOL
+    remove = controls.RemoveWindowSubclass
+    remove.argtypes = [HWND, proc_type, c_size_t]
+    remove.restype = BOOL
+    dispatch = controls.DefSubclassProc
+    dispatch.argtypes = [HWND, UINT, WPARAM, LPARAM]
+    dispatch.restype = c_ssize_t
+    owner = ref(workspace)
 
-        command = MSG.from_address(int(message))
-        if (
-            command.message != win32con.WM_SYSCOMMAND
-            or (command.wParam & 0xFFF0) != win32con.SC_MINIMIZE
-        ):
-            return False, 0
-        window = workspace.windowHandle()
-        if window is None or int(window.winId()) != command.hWnd:
-            return False, 0
-        # A refusal consumes the command, leaving the workspace visible.
-        return not workspace._detach_word_for_minimize(), 0
+    def intercept(hwnd: int, message: int, wparam: int, lparam: int, slot: int, data: int) -> int:
+        del data
+        if message == win32con.WM_NCDESTROY:
+            remove(hwnd, hook, slot)
+        elif message == win32con.WM_SYSCOMMAND and wparam & 0xFFF0 == win32con.SC_MINIMIZE:
+            window = owner()
+            if window is not None and window.document.attached():
+                if not window._detach_word_for_minimize():
+                    return 0
+        return int(dispatch(hwnd, message, wparam, lparam))
+
+    hook = proc_type(intercept)
+    if not install(int(workspace.winId()), hook, 1, 0):
+        LOG.warning("word_minimize_hook_unavailable")
+        return None
+    # The native callback has no reference count; keep it alive as long as the window.
+    return hook
