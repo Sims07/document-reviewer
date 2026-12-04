@@ -15,15 +15,21 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMessageBox,
-    QPushButton,
-    QTableWidget,
-    QTableWidgetItem,
+    QSizePolicy,
     QTextEdit,
     QVBoxLayout,
     QWidget,
 )
 
-from ..design_system import heading, primary_button, status
+from ..design_system import (
+    CompactToolbar,
+    ReadingList,
+    ReviewFeedback,
+    ToolbarGlyph,
+    VisualState,
+    dashboard_hint,
+    status,
+)
 from ..review_campaign.api import CampaignId, DalId
 from ..review_workspace.api import DocumentRevisionId
 from .application import (
@@ -66,6 +72,7 @@ class FindingEditorDialog(QDialog):
         self.paragraph = QLineEdit()
         self.excerpt = QLabel()
         self.excerpt.setWordWrap(True)
+        self.excerpt.setTextFormat(Qt.TextFormat.PlainText)
         self.comment = QTextEdit()
         self.comment.setAccessibleName("Texte de la remarque")
         if finding is not None:
@@ -86,13 +93,13 @@ class FindingEditorDialog(QDialog):
             self.excerpt.setText(anchor.excerpt or "")
 
         form = QFormLayout()
-        form.addRow("Relecteur", self.reviewer)
+        form.addRow("Remarque", self.comment)
         form.addRow("Priorité", self.priority)
+        form.addRow("Relecteur", self.reviewer)
         form.addRow("Référence JIRA", self.jira)
         form.addRow("Page", self.page)
         form.addRow("Paragraphe", self.paragraph)
         form.addRow("Extrait sélectionné", self.excerpt)
-        form.addRow("Remarque", self.comment)
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel
         )
@@ -178,87 +185,98 @@ class ReviewFindingsPanel(QWidget):
         self.navigate = navigate
         self.source_path = source_path
         self.findings: list[ReviewFinding] = []
-        self.heading = heading("Remarques (0)")
+        toolbar = CompactToolbar("", actions_label="Actions des remarques", review=True)
+        self.heading = toolbar.title
+        self.add_button = toolbar.command(
+            "Ajouter une remarque",
+            self.add_finding,
+            "Ajouter",
+            glyph=ToolbarGlyph.ADD,
+            emphasis=True,
+        )
+        self.refresh_button = toolbar.command(
+            "Actualiser les commentaires Word",
+            self.refresh_word_comments,
+            glyph=ToolbarGlyph.RELOAD,
+            tooltip="Actualiser les commentaires Word après avoir enregistré le DAL (Ctrl+S)",
+        )
+        self.export_button = toolbar.command(
+            "Exporter la fiche de lecture Excel…",
+            self.export_fdl,
+            glyph=ToolbarGlyph.EXPORT,
+        )
+        self.export_options = toolbar.command("Options de la fiche de lecture…", self.edit_export)
+        self.profile_button = toolbar.command("Profil du relecteur…", self.edit_profile)
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Rechercher dans les remarques…")
+        self.search.setProperty("dashboardControl", True)
+        self.search.setClearButtonEnabled(True)
+        self.search.setMinimumWidth(55)
+        self.search.setPlaceholderText("Chercher…")
         self.search.setAccessibleName("Rechercher une remarque")
         self.priority_filter = QComboBox()
-        self.priority_filter.addItem("Toutes les priorités", None)
+        self.priority_filter.setProperty("dashboardControl", True)
+        self.priority_filter.setAccessibleName("Filtrer par priorité")
+        self.priority_filter.addItem("Toutes priorités", None)
         for priority in FindingPriority:
             self.priority_filter.addItem(priority.value, priority)
-        self.table = QTableWidget(0, 4)
-        self.table.setHorizontalHeaderLabels(
-            ["Page / paragraphe", "Priorité", "Extrait", "Remarque"]
-        )
-        self.table.setAccessibleName("Liste des remarques architecturales")
-        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self.table.horizontalHeader().setStretchLastSection(True)
-        self.status = QLabel()
-        self.add_button = primary_button("Ajouter une remarque")
-        self.edit_button = QPushButton("Modifier")
-        self.delete_button = QPushButton("Supprimer")
-        self.navigate_button = QPushButton("Retrouver le passage")
-        self.reassociate_button = QPushButton("Réassocier le passage")
-        self.reassociate_button.setToolTip("Réassocier au passage sélectionné")
-        self.export_button = QPushButton("Exporter la FDL…")
-        self.refresh_button = QPushButton("Actualiser les commentaires Word enregistrés")
-        self.profile_button = QPushButton("Relecteur…")
-        self.bo_fo = QLineEdit()
-        self.bo_fo.setAccessibleName("BO / FO pour la fiche de lecture")
-        self.version = QLineEdit()
-        self.version.setAccessibleName("Version du DAL pour la fiche de lecture")
         filters = QHBoxLayout()
+        filters.setSpacing(6)
         filters.addWidget(self.search, 1)
         filters.addWidget(self.priority_filter)
-        editing = QHBoxLayout()
-        editing.addWidget(self.edit_button)
-        editing.addWidget(self.delete_button)
-        export = QHBoxLayout()
-        export.addWidget(self.profile_button)
-        export.addWidget(self.export_button)
-        metadata = QFormLayout()
-        metadata.addRow("BO / FO", self.bo_fo)
-        metadata.addRow("Version du DAL", self.version)
-        layout = QVBoxLayout(self)
-        layout.addWidget(self.heading)
-        layout.addWidget(self.add_button)
-        word_hint = QLabel(
-            "Word : Ctrl+S puis actualiser. Seule la copie de la révision courante est incluse ; "
-            "les anciennes copies restent conservées localement."
+        self.list = ReadingList()
+        self.list.setAccessibleName("Liste des remarques architecturales")
+        self.empty = dashboard_hint()
+        self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty.setWordWrap(True)
+        self.empty.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
+
+        self.selection_toolbar = CompactToolbar(
+            "Sélection",
+            actions_label="Actions de la remarque sélectionnée",
+            review=True,
+            hide_empty_menu=True,
         )
-        word_hint.setWordWrap(True)
-        layout.addWidget(word_hint)
-        layout.addWidget(self.refresh_button)
+        self.details_button = self.selection_toolbar.command(
+            "Voir le détail de la remarque",
+            self.inspect_selected,
+            "Détail",
+            glyph=ToolbarGlyph.NOTES,
+        )
+        self.navigate_button = self.selection_toolbar.command(
+            "Retrouver le passage",
+            self.navigate_to_selected,
+            "Passage",
+            glyph=ToolbarGlyph.ADDRESS,
+        )
+        self.edit_button = self.selection_toolbar.command("Modifier", self.edit_finding)
+        self.reassociate_button = self.selection_toolbar.command(
+            "Réassocier au passage sélectionné",
+            self.reassociate_selected,
+        )
+        self.delete_button = self.selection_toolbar.command("Supprimer", self.delete_finding)
+        self.bo_fo_override = ""
+        self.version_override = ""
+        self.status = ReviewFeedback("")
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setSpacing(8)
+        layout.addWidget(toolbar)
         layout.addLayout(filters)
-        layout.addWidget(self.table, 1)
-        layout.addLayout(editing)
-        layout.addWidget(self.navigate_button)
-        layout.addWidget(self.reassociate_button)
-        layout.addLayout(metadata)
-        layout.addLayout(export)
-        self.status.setWordWrap(True)
+        layout.addWidget(self.list, 1)
+        layout.addWidget(self.empty, 1)
+        layout.addWidget(self.selection_toolbar)
         layout.addWidget(self.status)
-        self.add_button.clicked.connect(self.add_finding)
-        self.edit_button.clicked.connect(self.edit_finding)
-        self.delete_button.clicked.connect(self.delete_finding)
-        self.navigate_button.clicked.connect(self.navigate_to_selected)
-        self.reassociate_button.clicked.connect(self.reassociate_selected)
-        self.profile_button.clicked.connect(self.edit_profile)
-        self.export_button.clicked.connect(self.export_fdl)
-        self.refresh_button.clicked.connect(self.refresh)
         self.search.textChanged.connect(self.refresh_table)
         self.priority_filter.currentIndexChanged.connect(self.refresh_table)
-        self.table.itemSelectionChanged.connect(self._sync_actions)
+        self.list.itemSelectionChanged.connect(self._sync_actions)
+        self.list.itemActivated.connect(lambda _item: self.inspect_selected())
         self.refresh()
 
     def refresh(self) -> bool:
-        selected = self._selected_finding()
-        selected_id = selected.id if selected is not None else None
         try:
             self.findings = self.service.list_for_dal(self.campaign_id, self.dal_id)
         except (PersistenceError, OSError, ValueError):
-            self.heading.setText("Remarques — lecture incomplète")
+            self.heading.setText("Lecture incomplète")
             self.export_button.setEnabled(False)
             status(
                 self.status,
@@ -266,79 +284,168 @@ class ReviewFindingsPanel(QWidget):
                 "error",
             )
             return False
-        self.heading.setText(f"Remarques ({len(self.findings)})")
         self.export_button.setEnabled(True)
         self.refresh_table()
-        if selected_id is not None:
-            for row in range(self.table.rowCount()):
-                cell = self.table.item(row, 0)
-                if cell is not None and cell.data(Qt.ItemDataRole.UserRole) == selected_id:
-                    self.table.selectRow(row)
-                    break
         self.count_changed.emit(len(self.findings))
         return True
+
+    def refresh_word_comments(self) -> None:
+        if self.refresh():
+            count = sum(finding.origin is FindingOrigin.WORD for finding in self.findings)
+            status(
+                self.status,
+                f"Commentaires Word actualisés ({count}). Seuls les commentaires enregistrés "
+                "de la révision actuelle sont affichés.",
+                "success",
+            )
 
     def refresh_action_state(self) -> None:
         self._sync_actions()
 
     def refresh_table(self) -> None:
-        query = self.search.text().casefold()
+        selected = self.list.selectedItems()
+        selected_id = selected[0].data(Qt.ItemDataRole.UserRole) if selected else None
+        query = self.search.text().strip().casefold()
         selected_priority = self.priority_filter.currentData()
-        self.table.setRowCount(0)
+        self.list.clear()
         for finding in sorted(self.findings, key=export_order):
             if selected_priority is not None and finding.priority != selected_priority:
                 continue
+            anchor = finding.anchor
             search_text = " ".join(
                 (
                     finding.text,
-                    finding.anchor.excerpt if finding.anchor and finding.anchor.excerpt else "",
-                    finding.anchor.paragraph if finding.anchor and finding.anchor.paragraph else "",
+                    anchor.excerpt if anchor and anchor.excerpt else "",
+                    anchor.paragraph if anchor and anchor.paragraph else "",
                     finding.jira_reference or "",
                     finding.reviewer.name,
                 )
             ).casefold()
             if query and query not in search_text:
                 continue
-            anchor = finding.anchor
-            page = str(anchor.page_number) if anchor and anchor.page_number is not None else "—"
-            current_revision = self.revision()
-            if anchor is None:
-                page = "Remarque générale"
-            elif current_revision is None:
-                page = "Ancrage indisponible"
-            elif anchor.revision_id != current_revision:
-                page += " (à vérifier)"
-            elif anchor.page_number is None and anchor.logical_position is not None:
-                page = "Position dans le texte"
-            elif anchor.page_number is None:
-                page = "Localisation indisponible"
-            if anchor and anchor.provenance is not None:
-                labels = {
-                    PageProvenance.WORD: " (Word)",
-                    PageProvenance.PDF: " (PDF)",
-                    PageProvenance.MANUAL: " (saisie)",
-                    PageProvenance.ESTIMATED: " (estimée)",
-                }
-                page += labels[anchor.provenance]
-            if anchor and anchor.paragraph:
-                page += f" / {anchor.paragraph}"
-            if finding.origin is FindingOrigin.WORD:
-                page = f"Word · {page}"
-            excerpt = anchor.excerpt if anchor and anchor.excerpt else ""
-            cells = (
-                page,
-                finding.priority.value if finding.priority else "",
-                excerpt,
-                finding.text,
+            origin = "Word" if finding.origin is FindingOrigin.WORD else "Locale"
+            priority = f"Priorité {finding.priority.value}" if finding.priority else ""
+            metadata = " · ".join(filter(None, (priority, origin, self._location_label(finding))))
+            state = (
+                VisualState.WARNING
+                if finding.priority in {FindingPriority.P0, FindingPriority.P1}
+                else (
+                    VisualState.PROGRESS
+                    if finding.origin is FindingOrigin.WORD
+                    else VisualState.PENDING
+                )
             )
-            row_index = self.table.rowCount()
-            self.table.insertRow(row_index)
-            for column, value in enumerate(cells):
-                item = QTableWidgetItem(value)
-                item.setData(Qt.ItemDataRole.UserRole, finding.id)
-                item.setToolTip(value)
-                self.table.setItem(row_index, column, item)
+            item = self.list.append_reading(finding.text, metadata, state)
+            item.setData(Qt.ItemDataRole.UserRole, finding.id)
+            if finding.id == selected_id:
+                self.list.setCurrentItem(item)
+        visible_count = self.list.count()
+        filtered = bool(query) or selected_priority is not None
+        self.heading.setText(
+            f"{visible_count} / {len(self.findings)}" if filtered else f"{visible_count} au total"
+        )
+        self.heading.setAccessibleName(
+            f"{visible_count} remarque(s) affichée(s) sur {len(self.findings)}"
+        )
+        self.empty.setText(
+            "Aucune remarque ne correspond aux filtres."
+            if filtered
+            else "Aucune remarque pour ce DAL. Ajoutez-en une ou actualisez les commentaires Word."
+        )
+        self.empty.setVisible(not visible_count)
+        self.list.setVisible(bool(visible_count))
         self._sync_actions()
+
+    def _location_label(self, finding: ReviewFinding) -> str:
+        anchor = finding.anchor
+        if anchor is None:
+            return "Remarque générale"
+        current_revision = self.revision()
+        if current_revision is None:
+            return "Ancrage indisponible"
+        if anchor.page_number is not None:
+            text = f"Page {anchor.page_number}"
+        elif anchor.logical_position is not None:
+            text = "Position dans le texte"
+        else:
+            text = "Localisation indisponible"
+        if anchor.revision_id != current_revision:
+            text += " (à vérifier)"
+        if anchor.provenance is not None:
+            sources = {
+                PageProvenance.WORD: "Word",
+                PageProvenance.PDF: "PDF",
+                PageProvenance.MANUAL: "saisie",
+                PageProvenance.ESTIMATED: "estimée",
+            }
+            text += f" ({sources[anchor.provenance]})"
+        if anchor.paragraph:
+            text += f" / {anchor.paragraph}"
+        return text
+
+    def inspect_selected(self) -> None:
+        finding = self._selected_finding()
+        if finding is None:
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Détail de la remarque")
+        body = QTextEdit()
+        body.setReadOnly(True)
+        body.setPlainText(finding.text)
+        body.setAccessibleName("Texte de la remarque")
+        origin = "Commentaire Word" if finding.origin is FindingOrigin.WORD else "Remarque locale"
+        metadata = dashboard_hint(f"{origin} · {self._location_label(finding)}")
+        metadata.setWordWrap(True)
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(metadata)
+        layout.addWidget(body, 1)
+        form = QFormLayout()
+        for label, value in (
+            ("Relecteur", finding.reviewer.name),
+            ("Priorité", finding.priority.value if finding.priority else ""),
+            ("Référence JIRA", finding.jira_reference or ""),
+            (
+                "Extrait",
+                finding.anchor.excerpt if finding.anchor and finding.anchor.excerpt else "",
+            ),
+        ):
+            if value:
+                field = dashboard_hint(value)
+                field.setWordWrap(True)
+                field.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+                form.addRow(label, field)
+        layout.addLayout(form)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        dialog.resize(460, 340)
+        dialog.exec()
+
+    def edit_export(self) -> None:
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Options de la fiche de lecture")
+        bo_fo = QLineEdit(self.bo_fo_override)
+        version = QLineEdit(self.version_override)
+        path = self.source_path()
+        if path is not None:
+            inferred = build_reading_sheet([], source_filename=path.name).metadata
+            bo_fo.setPlaceholderText(inferred.bo_fo)
+            version.setPlaceholderText(inferred.dal_version)
+        form = QFormLayout(dialog)
+        tip = dashboard_hint("Laissez les champs vides pour utiliser le nom du fichier du DAL.")
+        tip.setWordWrap(True)
+        form.addRow(tip)
+        form.addRow("BO / FO", bo_fo)
+        form.addRow("Version du DAL", version)
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        form.addRow(buttons)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.bo_fo_override = bo_fo.text()
+            self.version_override = version.text()
 
     def add_finding(self) -> None:
         revision = self.revision()
@@ -550,11 +657,6 @@ class ReviewFindingsPanel(QWidget):
             status(self.status, "Ouvrez un DAL avant de générer sa fiche de lecture.", "error")
             return
         source_filename = source_path.name
-        inferred = build_reading_sheet([], source_filename=source_filename).metadata
-        if not self.bo_fo.text():
-            self.bo_fo.setText(inferred.bo_fo)
-        if not self.version.text():
-            self.version.setText(inferred.dal_version)
         proposed = str(source_path.with_name(f"{source_path.stem}-FDL.xlsx"))
         destination_name, _ = QFileDialog.getSaveFileName(
             self, "Enregistrer la fiche de lecture", proposed, "Classeur Excel (*.xlsx)"
@@ -582,15 +684,15 @@ class ReviewFindingsPanel(QWidget):
                 destination=destination,
                 writer=self.writer,
                 overwrite=overwrite,
-                bo_fo_override=self.bo_fo.text(),
-                version_override=self.version.text(),
+                bo_fo_override=self.bo_fo_override,
+                version_override=self.version_override.strip() or None,
             )
             status(self.status, "Fiche de lecture générée et vérifiée.", "success")
         except (OSError, ValueError, PersistenceError) as error:
             status(self.status, f"La fiche de lecture n’a pas pu être créée : {error}", "error")
 
     def _selected_finding(self) -> ReviewFinding | None:
-        items = self.table.selectedItems()
+        items = self.list.selectedItems()
         if not items:
             return None
         finding_id = items[0].data(Qt.ItemDataRole.UserRole)
@@ -606,8 +708,17 @@ class ReviewFindingsPanel(QWidget):
             and finding.revision_id != current_revision
         )
         editable = finding is not None and finding.origin is FindingOrigin.MANUAL
+        self.selection_toolbar.setVisible(finding is not None)
+        self.selection_toolbar.title.setText(
+            "Géré dans Word" if finding is not None and not editable else "Sélection"
+        )
+        self.details_button.setEnabled(finding is not None)
+        self.edit_button.setVisible(editable)
+        self.delete_button.setVisible(editable)
+        self.reassociate_button.setVisible(editable and stale)
         self.edit_button.setEnabled(editable)
         self.delete_button.setEnabled(editable)
+        self.navigate_button.setVisible(editable and self.navigate is not None)
         self.navigate_button.setEnabled(
             finding is not None
             and self.navigate is not None
