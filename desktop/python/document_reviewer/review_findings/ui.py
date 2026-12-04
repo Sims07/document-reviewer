@@ -253,6 +253,8 @@ class ReviewFindingsPanel(QWidget):
         self.refresh()
 
     def refresh(self) -> bool:
+        selected = self._selected_finding()
+        selected_id = selected.id if selected is not None else None
         try:
             self.findings = self.service.list_for_dal(self.campaign_id, self.dal_id)
         except (PersistenceError, OSError, ValueError):
@@ -267,6 +269,12 @@ class ReviewFindingsPanel(QWidget):
         self.heading.setText(f"Remarques ({len(self.findings)})")
         self.export_button.setEnabled(True)
         self.refresh_table()
+        if selected_id is not None:
+            for row in range(self.table.rowCount()):
+                cell = self.table.item(row, 0)
+                if cell is not None and cell.data(Qt.ItemDataRole.UserRole) == selected_id:
+                    self.table.selectRow(row)
+                    break
         self.count_changed.emit(len(self.findings))
         return True
 
