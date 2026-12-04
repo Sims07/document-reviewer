@@ -13,7 +13,9 @@ restent soumis au Design System partagé.
 ## Recette sur le poste autorisé
 
 1. Fermer normalement le POC A et toutes les fenêtres Word après avoir sauvegardé
-   leur contenu. Ne pas tuer WINWORD.EXE. Ne pas utiliser de DAL réel.
+   leur contenu. Les fenêtres techniques masquées de Word ne bloquent pas le
+   lancement, mais tous les handles préexistants restent exclus du rattachement.
+   Ne pas tuer WINWORD.EXE. Ne pas utiliser de DAL réel.
 2. Copier Test-Word-Native.cmd et word_native.py à côté de Start.cmd de
    Document Reviewer. Double-cliquer sur Test-Word-Native.cmd.
 3. Cliquer sur Ouvrir Word et intégrer. La recherche est bornée à 60 secondes ;
