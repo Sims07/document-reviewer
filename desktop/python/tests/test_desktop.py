@@ -365,7 +365,8 @@ def test_workspace_restores_selected_campaign_and_dal(qtbot, tmp_path, monkeypat
         with ZipFile(source, "a") as archive:
             archive.writestr(
                 "word/comments.xml",
-                '<w:comments xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+                '<w:comments xmlns:w="http://schemas.openxmlformats.org/'
+                'wordprocessingml/2006/main">'
                 '<w:comment w:id="7" w:author="Alice" w:date="2026-12-04T08:00:00Z">'
                 "<w:p><w:r><w:t>Commentaire synthétique</w:t></w:r></w:p>"
                 "</w:comment></w:comments>",
