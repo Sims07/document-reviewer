@@ -322,9 +322,8 @@ def test_workspace_restores_selected_campaign_and_dal(qtbot, tmp_path, monkeypat
     product = service.create_product("Produit synthétique")
     version = service.create_version(product.product_id, "2.0")
     campaign = service.create_campaign(version.version_id, "Reprise après fermeture")
-    source = synthetic_docx(
-        tmp_path / "dal-synthetique.docx", '<w:fldSimple w:instr="AUTHOR"/>'
-    )
+    field = '<w:fldSimple w:instr="AUTHOR"/>'
+    source = synthetic_docx(tmp_path / "dal-synthetique.docx", field)
     item = service.import_documents(campaign.campaign_id, [source])[0]
     service.save_selection(campaign.campaign_id, item.item_id)
     references = SQLiteReferenceCatalog(database)
@@ -373,10 +372,8 @@ def test_workspace_restores_selected_campaign_and_dal(qtbot, tmp_path, monkeypat
             )
         window.document.released.emit()
         assert window.current_selection.revision_id != item.revision.revision_id
-        assert (
-            window.current_selection.revision_id
-            == window.campaigns.get_item(item.item_id).revision.revision_id
-        )
+        updated = window.campaigns.get_item(item.item_id)
+        assert window.current_selection.revision_id == updated.revision.revision_id
         findings = window._saved_word_findings(item.campaign_id, item.dal_id)
         assert len(findings) == 1
         assert findings[0].text == "Commentaire synthétique"
