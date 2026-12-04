@@ -7,7 +7,13 @@ from zipfile import ZipFile
 
 import pytest
 
-from experiments.word_native import WORD_NS, count_comments, create_sample, matching_windows
+from experiments.word_native import (
+    WORD_NS,
+    count_comments,
+    create_sample,
+    has_visible_word_window,
+    matching_windows,
+)
 
 
 def test_selects_only_new_word_window_for_unique_document() -> None:
@@ -22,6 +28,13 @@ def test_selects_only_new_word_window_for_unique_document() -> None:
     assert matching_windows(windows, set(), token) == [1, 4]
     assert matching_windows(windows, {1, 4}, token) == []
     assert matching_windows(windows, set(), "") == []
+
+
+def test_hidden_office_window_does_not_block_probe() -> None:
+    windows = [(1, "OpusApp", ""), (2, "OtherApp", "Visible")]
+    assert not has_visible_word_window(windows, {2})
+    assert has_visible_word_window(windows, {1, 2})
+    assert matching_windows([(1, "OpusApp", "DR-Word-B-test")], {1}, "DR-Word-B-test") == []
 
 
 def test_generated_sample_and_persisted_comments(tmp_path: Path) -> None:
