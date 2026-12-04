@@ -85,9 +85,7 @@ def has_visible_word_window(
     )
 
 
-def attachment_confirmed(
-    is_child: bool, word_root: int, probe_root: int
-) -> bool:
+def attachment_confirmed(is_child: bool, word_root: int, probe_root: int) -> bool:
     """Qt may choose a different native parent inside the same top-level window."""
     return is_child or (probe_root != 0 and word_root == probe_root)
 
@@ -191,7 +189,8 @@ def main() -> int:
             self.timer.timeout.connect(self.poll)
 
         def say(self, message: str, state: str = "") -> None:
-            prefix = {"error": "Erreur : ", "success": "OK : ", "warning": "Attention : "}.get(state, "")
+            prefixes = {"error": "Erreur : ", "success": "OK : ", "warning": "Attention : "}
+            prefix = prefixes.get(state, "")
             self.status.setText(prefix + message)
             self.status.setAccessibleDescription(prefix + message)
 
