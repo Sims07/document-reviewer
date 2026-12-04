@@ -85,6 +85,13 @@ def has_visible_word_window(
     )
 
 
+def attachment_confirmed(
+    is_child: bool, word_root: int, probe_root: int
+) -> bool:
+    """Qt may choose a different native parent inside the same top-level window."""
+    return is_child or (probe_root != 0 and word_root == probe_root)
+
+
 def main() -> int:
     if sys.platform != "win32":
         print("Ce test necessite Windows et Word Desktop.")
@@ -131,6 +138,7 @@ def main() -> int:
             create_sample(self.sample)
             self.previous: set[int] = set()
             self.deadline = 0.0
+            self.confirm_deadline = 0.0
             self.handle: int | None = None
             self.foreign: QWindow | None = None
             self.container: QWidget | None = None
@@ -183,7 +191,7 @@ def main() -> int:
             self.timer.timeout.connect(self.poll)
 
         def say(self, message: str, state: str = "") -> None:
-            prefix = {"error": "Erreur : ", "success": "OK : "}.get(state, "")
+            prefix = {"error": "Erreur : ", "success": "OK : ", "warning": "Attention : "}.get(state, "")
             self.status.setText(prefix + message)
             self.status.setAccessibleDescription(prefix + message)
 
@@ -248,7 +256,8 @@ def main() -> int:
                 self.detach_button.setEnabled(True)
                 self.timer.start()
                 self.say("Fenetre detectee. Verification de son integration en cours...")
-                QTimer.singleShot(500, self.confirm_parent)
+                self.confirm_deadline = time.monotonic() + 5.0
+                QTimer.singleShot(250, self.confirm_parent)
             except (pywintypes.error, RuntimeError):
                 self.say("Integration refusee. Utilisez Detacher si disponible.", "error")
                 if self.handle is not None:
@@ -258,14 +267,26 @@ def main() -> int:
             if self.handle is None or self.container is None:
                 return
             try:
-                if win32gui.IsChild(int(self.host.winId()), self.handle):
+                # Check the native root too: Qt can insert its own intermediate HWNDs.
+                probe_root = int(self.winId())
+                word_root = win32gui.GetAncestor(self.handle, win32con.GA_ROOT)
+                is_child = bool(win32gui.IsChild(int(self.host.winId()), self.handle))
+                if attachment_confirmed(is_child, word_root, probe_root):
                     self.say(
-                        "Fenetre Word integree. Testez le ruban et les commentaires.", "success"
+                        "Rattachement Word confirme. Testez le ruban et les commentaires.",
+                        "success",
                     )
-                else:
-                    self.say("Word detecte mais rattachement non confirme.", "error")
+                    return
             except pywintypes.error:
-                self.say("Impossible de confirmer le rattachement.", "error")
+                pass  # The native hierarchy can change while Qt finishes embedding.
+            if time.monotonic() < self.confirm_deadline:
+                QTimer.singleShot(250, self.confirm_parent)
+            else:
+                self.say(
+                    "Word detecte, rattachement technique non confirme. "
+                    "Verifiez visuellement le panneau, le redimensionnement et Detacher.",
+                    "warning",
+                )
 
         def detach(self) -> bool:
             self.timer.stop()
