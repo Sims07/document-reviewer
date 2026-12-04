@@ -19,6 +19,18 @@ from .shell import Workspace
 from .updates.adapters import check_release, read_build_metadata, stage_release
 from .updates.ui import UpdatePanel
 
+APP_USER_MODEL_ID = "DocumentReviewer.Desktop"
+
+
+def identify_windows_app() -> None:
+    if sys.platform != "win32":
+        return
+    from ctypes import c_wchar_p, windll
+
+    result = windll.shell32.SetCurrentProcessExplicitAppUserModelID(c_wchar_p(APP_USER_MODEL_ID))
+    if result != 0:
+        print("Identité de la barre des tâches Windows indisponible.", file=sys.stderr)
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Document Reviewer")
@@ -29,10 +41,14 @@ def main() -> int:
     if options.diagnostic:
         print(f"Python {sys.version.split()[0]} / PySide6 {__version__} / {sys.platform}")
         return 0
+    identify_windows_app()
     app = QApplication(sys.argv[:1])
     app.setOrganizationName("Document Reviewer")
     app.setApplicationName("DocumentReviewer")
     install(app)
+    if options.smoke and app.windowIcon().pixmap(32, 32).isNull():
+        print("Icône Document Reviewer absente ou illisible.", file=sys.stderr)
+        return 1
     with ExitStack() as cleanup:
         profiles = QObject()
         database = (
