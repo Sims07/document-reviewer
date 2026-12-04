@@ -10,7 +10,7 @@ Start.cmd
 
 L’installation crée `.venv` et télécharge les roues épinglées depuis l’index Python configuré. Elle ne demande pas de droits administrateur. Si le téléchargement ou le lancement est bloqué, utiliser le canal approuvé par l’organisation. Le diagnostic indique uniquement Python, Qt et la plateforme. `Start.cmd --smoke` ouvre puis ferme la fenêtre pour vérifier le chargement effectif de Qt WebEngine.
 
-Le DOCX s’ouvre par défaut dans un aperçu Word riche, entièrement local (20 Mio maximum). Node.js est utilisé uniquement pour construire le ZIP en CI, pas sur le poste. L’export PDF via Word Desktop reste facultatif et conserve ses restrictions de sécurité. L’installateur vérifie d’abord `python`, puis `py -3.11`, y compris quand ces commandes sont des scripts batch fournis par le poste. Une variable `DOCUMENT_REVIEWER_PYTHON` explicitement définie reste prioritaire. Les erreurs sont affichées et la fenêtre reste ouverte en cas d’échec ; `--non-interactive` désactive cette pause pour la CI. Aucun déplacement de l’application ni changement de politique Windows n’est effectué.
+Word Desktop doit être installé et associé aux DOCX. Node.js est utilisé uniquement pour construire le ZIP en CI, pas sur le poste. L’installateur vérifie d’abord `python`, puis `py -3.11`, y compris quand ces commandes sont des scripts batch fournis par le poste. Une variable `DOCUMENT_REVIEWER_PYTHON` explicitement définie reste prioritaire. Les erreurs sont affichées et la fenêtre reste ouverte en cas d’échec ; `--non-interactive` désactive cette pause pour la CI. Aucun déplacement de l’application ni changement de politique Windows n’est effectué.
 
 ## Campagnes et base locale
 
@@ -30,9 +30,9 @@ Le DAL ouvre ses deux références lors de la reprise de la relecture. Le menu �
 
 1. Ouvrir les trois panneaux sur les tailles d’écran disponibles. À 100 %, 125 % et 150 % de mise à l’échelle Windows, vérifier la hauteur des barres, le focus, les infobulles, le menu de débordement et les séparateurs à la souris puis au clavier.
 2. Dans chaque panneau, utiliser « Afficher ou modifier l’adresse ». Dans « ⋯ » puis « Paramètres avancés · Accès au référentiel », l’adresse principale désigne le site du référentiel. Les sites supplémentaires sont ceux dont il a besoin pour ouvrir la page de connexion professionnelle ou afficher certaines ressources. Ajouter uniquement les sites connus et approuvés, une adresse HTTPS par ligne. Tester la connexion et la déconnexion séparément, puis précédent, suivant, copie de l’adresse, actualisation et zoom. Depuis une page qui demande un site inconnu, ouvrir « Examiner un site bloqué », vérifier l’adresse, refuser puis réessayer. Après approbation explicite, actualiser la page et vérifier la reprise. Vérifier le refus d’une erreur TLS, d’un téléchargement et d’une demande de permission. Si le SSO exige une fenêtre secondaire ou un certificat client, utiliser le navigateur professionnel approuvé et consigner le résultat localement.
-3. Ouvrir un PDF synthétique multipage. Aller à la page 2 puis revenir à la page 1. Sélectionner le texte dans l’onglet « Texte ». Les PDF scannés sans couche texte ne proposent pas de texte sélectionnable.
-4. Ouvrir un DOCX synthétique avec titres, tableaux, images et table des matières. Vérifier la mise en forme, la sélection de texte, le défilement et le zoom. Les pages HTML sont indicatives. Si COM et Word Desktop sont autorisés, ouvrir un DOCX synthétique sans champ ni objet actif avec « Exporter en PDF avec Word Desktop (optionnel) ». Comparer l’export avec Word sur le même poste, notamment sauts de page, tableaux, images et polices. Vérifier la concordance du nombre de pages, l’intégrité de l’original et l’absence de fichiers temporaires après fermeture normale. Laisser Word terminer l’opération en cours avant de fermer l’application. Une boîte de dialogue imposée par Word peut nécessiter une intervention locale.
-5. Ouvrir un DOCX avec lien externe et vérifier le refus de l’export. Désactiver l’option d’export PDF puis rouvrir le fichier en aperçu riche. Vérifier que le lien reste inactif et qu’aucune ressource externe n’est chargée. L’onglet Texte reste disponible. Pour un document complexe, un PDF produit manuellement avec le Word approuvé peut être lu avec sa propre pagination.
+3. Fermer les autres fenêtres Word et ouvrir un DOCX synthétique depuis une campagne. Vérifier que le ruban et le document se trouvent dans le panneau Document, puis redimensionner ce panneau et passer le focus d'un panneau à l'autre.
+4. Commenter dans Word, enregistrer avec Ctrl+S, puis actualiser les remarques. Vérifier le commentaire dans la fiche Excel, la reprise de la copie et l'intégrité de l'original.
+5. Vérifier le détachement et la fermeture normale de Word. En cas d'échec, lire le message dans le panneau Document, résoudre la cause et utiliser « Rouvrir dans Word ».
 6. Associer deux références synthétiques à deux DAL, dont un lien avec des paramètres et un fragment. Alterner entre les DAL, consulter une autre page et revenir à la référence. Vérifier la reprise après un échec réseau.
 7. Fermer puis relancer l’application : la campagne et le DAL précédemment sélectionnés doivent être restaurés avec leurs deux références. Les profils WebEngine sont éphémères ; il peut être nécessaire de s’authentifier de nouveau. En cas d’arrêt brutal, faire traiter les éventuels résidus `document-reviewer-*` du dossier temporaire local selon les règles de purge du poste.
 
@@ -41,7 +41,7 @@ Consigner seulement les catégories de résultat partageables. Exclure les URL, 
 ### Vérifier les dispositions et les réglages locaux
 
 - Avec un DAL et ses deux références ouverts, choisir successivement « Triptyque », « Comparer DAL et MegaOPEX » et « Comparer DAL et Confluence » dans le menu des actions de relecture. Maximiser chaque panneau puis restaurer avec son bouton ou Échap. Vérifier que les vues gardent leur session, leur historique, leur zoom et leur passage affiché. Vérifier aussi la sélection dans le lecteur et une remarque en cours.
-- Déplacer les deux séparateurs, modifier les zooms Word, PDF et web, puis activer « Commandes dans les menus ». Fermer et relancer : contrôler la reprise de la disposition de base, des proportions, des zooms, des barres et des sites approuvés. Une reconnexion aux référentiels peut être nécessaire au démarrage, car les sessions sont en mémoire.
+- Déplacer les deux séparateurs, modifier les zooms des référentiels, puis activer « Commandes dans les menus ». Fermer et relancer : contrôler la reprise de la disposition de base, des proportions, des zooms, des barres et des sites approuvés. Une reconnexion aux référentiels peut être nécessaire au démarrage, car les sessions sont en mémoire.
 - Réinitialiser les préférences d’affichage. Vérifier le retour au triptyque, aux zooms par défaut et aux barres standard. Vérifier que les références et les sites autorisés subsistent.
 - Vérifier les actions de relecture dans la barre et son menu : liste, DAL précédent et suivant, prochain DAL non terminé, clôture et réouverture, remarques, export des FDL et recherche de mises à jour dans la barre d’état.
 - Les préférences d’affichage sont dans `review-workspace.ini`. Les sites approuvés sont dans `reviews.sqlite3` et suivent sa procédure de sauvegarde.
@@ -73,19 +73,18 @@ SSO et les références enregistrées sont conservés. Si aucune référence n�
 Aucun rechargement automatique en boucle n’est effectué. Cette récupération
 ne couvre pas un arrêt natif du processus principal.
 
-## Mode Word natif expérimental (copie de relecture)
+## Relire un DAL dans Word Desktop
 
-Dans le menu Document, activer « Utiliser Word natif (expérimental) ». Le
-mode reste actif jusqu'à sa désactivation ou la fermeture de l'application.
-Fermer les autres fenêtres Word et ouvrir un DAL DOCX de la campagne. L'original
-reste intact ; le fichier modifiable est sous `word-review-copies` dans le
-profil local, isolé par campagne, DAL et révision. Enregistrer avec Ctrl+S.
-Fermer Word ou le détacher avant de changer de DAL. Le détachement ne ferme
-pas Word et ne perd pas les modifications ; fermer ensuite le document
-normalement. L'aperçu reste disponible si l'intégration échoue. Le validateur
-passif refuse les champs, objets actifs et liens externes dans ce mode.
-Ne pas ouvrir de document réel non autorisé. Sauvegarder la base et ce dossier
-local ensemble, application et Word fermés. Voir [ADR-0011](../../docs/adr/0011-native-word-review.md).
+Ouvrir un DAL DOCX dans une campagne lance Word dans le panneau Document. Fermer
+les autres fenêtres Word avant l’ouverture. Enregistrer avec Ctrl+S puis fermer
+Word ou le détacher avant de changer de DAL. Après un détachement, terminer la
+fermeture du fichier dans Word avant de rouvrir un DAL dans l’application.
+En cas de blocage, le panneau Document indique la cause connue et propose
+« Rouvrir dans Word ».
+
+La copie modifiable est sous `word-review-copies` dans le profil local, par
+campagne, DAL et révision. Sauvegarder la base et ce dossier ensemble,
+application et Word fermés. Voir [ADR-0011](../../docs/adr/0011-native-word-review.md).
 
 ### Remarques Word et FDL
 

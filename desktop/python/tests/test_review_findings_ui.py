@@ -42,9 +42,22 @@ def findings_workspace(qtbot, tmp_path: Path):
     delete(owner)
 
 
-def test_text_selection_captures_excerpt_and_repositions(findings_workspace) -> None:
-    workspace = findings_workspace
-    reader = workspace.reader
+@pytest.fixture
+def passive_reader():
+    from shiboken6 import delete
+
+    from document_reviewer.review_workspace.docx_ui import DocxPreview
+    from document_reviewer.review_workspace.pdf_ui import QtDocumentReader
+
+    owner = QObject()
+    reader = QtDocumentReader(DocxPreview(owner))
+    yield reader
+    delete(reader)
+    delete(owner)
+
+
+def test_text_selection_captures_excerpt_and_repositions(passive_reader) -> None:
+    reader = passive_reader
     reader.show_text("Architecture review text", REVISION)
     cursor = reader.text.textCursor()
     cursor.setPosition(13)
@@ -349,25 +362,14 @@ def test_local_save_failure_keeps_finding_editor_and_draft(findings_workspace, m
     ]
 
 
-def test_reading_position_restores_only_matching_revision(findings_workspace) -> None:
-    workspace = findings_workspace
-    item_id = UUID(int=1)
-    from document_reviewer.review_workspace.api import DocumentSelection
-
-    workspace.current_id = item_id
-    workspace.current_selection = DocumentSelection(item_id, REVISION, "DAL synthétique", "1")
-    workspace.stack.setCurrentIndex(1)
-    workspace.show()
-    workspace.reader.show_text("\n".join(f"Ligne {i}" for i in range(200)), REVISION)
-    scroll = workspace.reader.text.verticalScrollBar()
-    scroll.setValue(30)
+def test_passive_reader_bounds_restored_position(passive_reader) -> None:
+    reader = passive_reader
+    reader.resize(250, 200)
+    reader.show()
+    reader.show_text("\n".join(f"Ligne {i}" for i in range(200)), REVISION)
+    reader.tabs.setCurrentWidget(reader.text)
+    scroll = reader.text.verticalScrollBar()
+    reader.restore_reading_position("text", 30)
     assert scroll.value() == 30
-    workspace._save_reading_position()
-    scroll.setValue(0)
-    workspace._restore_reading_position()
-    assert scroll.value() == 30
-    workspace.reader.restore_reading_position("text", 9_999_999_999)
+    reader.restore_reading_position("text", 9_999_999_999)
     assert scroll.value() == scroll.maximum()
-    different = DocumentRevisionId(UUID(int=2))
-    workspace.reader.show_text("Nouvelle révision", different)
-    assert workspace._reading_key() is None

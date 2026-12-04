@@ -29,19 +29,11 @@ from .review_findings.adapters.excel_exporter import OpenpyxlReadingSheetWriter
 from .review_findings.adapters.word_comments import read_word_comments
 from .review_findings.api import PersistenceError, ReviewFinding
 from .review_findings.application import ReviewFindings, campaign_export_targets
-from .review_findings.domain import DocumentAnchor, PageProvenance
 from .review_findings.ui import ReviewFindingsPanel
 from .review_layout import ReviewArrangement, ReviewLayout
-from .review_workspace.adapters import (
-    SQLiteReferenceCatalog,
-    WordComConverter,
-    read_docx_preview,
-)
+from .review_workspace.adapters import SQLiteReferenceCatalog
 from .review_workspace.api import DocumentRevisionId, DocumentSelection
 from .review_workspace.browser import create_browser
-from .review_workspace.document_ui import DocumentPanel
-from .review_workspace.docx_ui import DocxPreview
-from .review_workspace.pdf_ui import QtDocumentReader
 from .review_workspace.ports import ReferenceStorageError
 from .review_workspace.source_ui import SourcePanel
 from .review_workspace.word_copy import WordReviewCopyStore, copy_windows_file
@@ -70,18 +62,6 @@ class Workspace(QMainWindow):
         self.review_findings = findings
         self.setWindowTitle("Document Reviewer")
         self.resize(1440, 900)
-        preview = DocxPreview(profiles)
-        reader = QtDocumentReader(preview)
-        self.reader = reader
-        self.document = DocumentPanel(
-            WordComConverter(),
-            read_docx_preview,
-            reader,
-            reader,
-            self.change_document_zoom,
-            partial(self.maximize_panel, "document"),
-        )
-        preview.finished.connect(self.document.preview_finished)
         if database is None:
             app_data = Path(
                 QStandardPaths.writableLocation(
@@ -93,22 +73,8 @@ class Workspace(QMainWindow):
         self.word_copies = WordReviewCopyStore(
             database.parent / "word-review-copies", copy_windows_file
         )
-        self.native_word = NativeWordPane()
-        self.reader.tabs.setTabText(0, "Aperçu Word")
-        self.reader.tabs.addTab(self.native_word, "Word natif")
-        self.reader.tabs.setTabEnabled(self.reader.tabs.indexOf(self.native_word), False)
-        self.native_word.failed.connect(self._native_failed)
-        self.native_word.released.connect(self._native_released)
-        self.native_action = self.document.toolbar.command(
-            "Utiliser Word natif (expérimental)", self.toggle_native_word
-        )
-        self.native_action.setCheckable(True)
-        self.document.can_load = lambda: not self.native_word.busy()
-        self.native_attempted: UUID | None = None
-        self.document_zoom = self.preferences.integer("display/document-zoom", 0, 0, 250)
-        if 0 < self.document_zoom < 50:
-            self.document_zoom = 0
-        self.reader.set_zoom(self.document_zoom)
+        self.document = NativeWordPane(self.reopen_word, partial(self.maximize_panel, "document"))
+        self.document.released.connect(self._native_released)
         store = SQLiteCampaignStore(database)
         self.references = SQLiteReferenceCatalog(database)
         self.campaigns = CampaignService(store, self.references, LocalDocumentInspector())
@@ -149,10 +115,6 @@ class Workspace(QMainWindow):
         )
 
         self.current_id: UUID | None = None
-        self.pending_item: UUID | None = None
-        self.document.idle.connect(self._restore_reading_position)
-        self.document.idle.connect(self._open_pending_item)
-        self.document.idle.connect(self._try_native_word)
         self.current_selection: DocumentSelection | None = None
         self.current_campaign: CampaignId | None = None
         self.findings_dock: QDockWidget | None = None
@@ -224,73 +186,22 @@ class Workspace(QMainWindow):
         self._update_actions()
         self._restore_selection()
 
-    def toggle_native_word(self) -> None:
-        if self.native_action.isChecked():
-            self.native_attempted = None
-            self._try_native_word()
-        elif self.native_word.busy() and not self.native_word.detach():
-            self.native_action.setChecked(True)
-            status(
-                self.message,
-                "Terminez l’ouverture ou fermez Word avant de changer de mode.",
-                "error",
-            )
-
-    def _try_native_word(self) -> None:
-        if (
-            not self.native_action.isChecked()
-            or self.current_id is None
-            or self.current_selection is None
-            or self.native_attempted == self.current_id
-            or self.native_word.busy()
-            or self.document.job is not None
-            or self.document.preview_pending
-            or self.reader.revision_id != self.current_selection.revision_id
-        ):
-            return
-        item = self.campaigns.get_item(self.current_id)
-        source = Path(item.source_path)
-        if source != self.document.current_path or source.suffix.lower() != ".docx":
-            return
-        if self.document.word_export.isChecked():
-            return
-        self.native_attempted = self.current_id
-        self.reader.tabs.setTabEnabled(self.reader.tabs.indexOf(self.native_word), True)
-        self.reader.tabs.setCurrentWidget(self.native_word)
-        self.document.open_button.setEnabled(False)
-        self.native_word.start(
-            partial(
-                self.word_copies.prepare,
-                source,
-                item.campaign_id,
-                item.dal_id,
-                item.revision.revision_id,
-                item.revision.fingerprint,
-            )
-        )
+    def reopen_word(self) -> None:
+        if self.current_id is not None:
+            self.open_item(self.current_id)
 
     def _native_released(self) -> None:
         if self.findings_panel is not None:
             self.findings_panel.refresh()
-        self.reader.tabs.setCurrentWidget(self.reader.preview)
-        self.reader.tabs.setTabEnabled(self.reader.tabs.indexOf(self.native_word), False)
-        self.document.open_button.setEnabled(
-            self.document.job is None and not self.document.preview_pending
-        )
-
-    def _native_failed(self) -> None:
-        self._native_released()
-        status(self.message, self.native_word.message.text(), "error")
 
     def _can_leave_native_word(self) -> bool:
-        if not self.native_word.busy():
+        if not self.document.busy():
             return True
         status(
             self.message,
             "Enregistrez puis fermez le document dans Word, ou détachez-le, avant de continuer.",
             "error",
         )
-        self.reader.tabs.setCurrentWidget(self.native_word)
         return False
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
@@ -329,13 +240,6 @@ class Workspace(QMainWindow):
         for key, action in buttons.items():
             action.setText("Restaurer la disposition" if key == active else "Maximiser le panneau")
 
-    def change_document_zoom(self, delta: int) -> None:
-        self.document_zoom = min(250, max(50, (self.document_zoom or 100) + delta)) if delta else 0
-        self.reader.set_zoom(self.document_zoom)
-        self.preferences.write("display/document-zoom", str(self.document_zoom))
-        label = f"{self.document_zoom} %" if self.document_zoom else "par défaut"
-        status(self.message, f"Zoom du document · {label}", "success")
-
     def set_compact(self, enabled: bool) -> None:
         self.compact_action.setChecked(enabled)
         for bar in (
@@ -354,8 +258,6 @@ class Workspace(QMainWindow):
         self.preferences.reset_display()
         self.review_layout.reset()
         self.set_compact(False)
-        self.document_zoom = 0
-        self.reader.set_zoom(0)
         for panel in self.sources.values():
             panel.set_zoom(100, persist=False)
         status(self.message, "Préférences d’affichage réinitialisées.", "success")
@@ -380,35 +282,6 @@ class Workspace(QMainWindow):
             return len(self.review_findings.list_for_dal(campaign_id, dal_id))
         except (PersistenceError, OSError, ValueError):
             return None
-
-    def _reading_key(self) -> str | None:
-        selection = self.current_selection
-        if (
-            selection is None
-            or self.reader.revision_id != selection.revision_id
-            or self.current_id is None
-            or self.document.job is not None
-            or self.document.preview_pending
-        ):
-            return None
-        return f"reading/{self.current_id}/{selection.revision_id}"
-
-    def _save_reading_position(self) -> None:
-        key = self._reading_key()
-        if key is None:
-            return
-        position = self.reader.reading_position()
-        if position is not None:
-            mode, value = position
-            self.preferences.write(key, f"{mode}:{value}")
-
-    def _restore_reading_position(self) -> None:
-        key = self._reading_key()
-        if key is None:
-            return
-        mode, _, raw = self.preferences.text(key).partition(":")
-        if raw.isdecimal() and len(raw) <= 10:
-            self.reader.restore_reading_position(mode, int(raw))
 
     def toggle_findings(self) -> None:
         if self.findings_dock is not None:
@@ -463,19 +336,9 @@ class Workspace(QMainWindow):
                     "error",
                 )
 
-    def _open_pending_item(self) -> None:
-        item_id, self.pending_item = self.pending_item, None
-        if item_id is not None:
-            self.open_item(item_id)
-
     def open_item(self, item_id: UUID) -> None:
         if not self._can_leave_native_word():
             return
-        if self.document.job is not None or self.document.preview_pending:
-            self.pending_item = item_id
-            status(self.message, "Ouverture du DAL demandé dès la fin du chargement…")
-            return
-        self._save_reading_position()
         status(self.message, "")
         try:
             item = self.campaigns.get_item(item_id)
@@ -509,7 +372,6 @@ class Workspace(QMainWindow):
                 "Une nouvelle révision du document a été détectée ; vérifiez de nouveau le DAL.",
                 "error",
             )
-        self.native_attempted = None
         self.current_id = item_id
         self.current_campaign = item.campaign_id
         self.current_selection = DocumentSelection(
@@ -529,9 +391,8 @@ class Workspace(QMainWindow):
             f"campagne {campaign.name if campaign else 'inconnue'}"
         )
         self.navigation_label.setToolTip(self.navigation_label.text())
-        self.document.load(path, self.document.word_export.isChecked())
         if self.review_findings is not None:
-            self.attach_review_findings(item.campaign_id, item.dal_id)
+            self.attach_review_findings(item.campaign_id, item.dal_id, path)
         try:
             megaopex, confluence = self.references.references(item_id)
         except ReferenceStorageError:
@@ -543,12 +404,20 @@ class Workspace(QMainWindow):
             self.sources["confluence"].select_item(item_id, confluence)
         self.stack.setCurrentIndex(1)
         self._update_actions(item.status)
+        self.document.start(
+            partial(
+                self.word_copies.prepare,
+                path,
+                item.campaign_id,
+                item.dal_id,
+                item.revision.revision_id,
+                item.revision.fingerprint,
+            )
+        )
 
     def show_home(self) -> None:
         if not self._can_leave_native_word():
             return
-        self._save_reading_position()
-        self.pending_item = None
         if self.findings_dock is not None:
             self.findings_dock.hide()
         for source in self.sources.values():
@@ -618,13 +487,12 @@ class Workspace(QMainWindow):
         self.export_campaign_button.setEnabled(self.current_campaign is not None)
         self.findings_action.setEnabled(active and self.findings_dock is not None)
 
-    def attach_review_findings(self, campaign_id: CampaignId, dal_id: DalId) -> None:
+    def attach_review_findings(
+        self, campaign_id: CampaignId, dal_id: DalId, path: Path | None = None
+    ) -> None:
         if self.review_findings is None:
             return
         was_open = self.findings_dock is not None and self.findings_dock.isVisible()
-        if self.findings_panel is not None:
-            self.reader.revision_changed.disconnect(self.findings_panel.refresh)
-            self.reader.text.selectionChanged.disconnect(self.findings_panel.refresh_action_state)
         if self.findings_dock is not None:
             self.removeDockWidget(self.findings_dock)
             self.findings_dock.deleteLater()
@@ -633,15 +501,11 @@ class Workspace(QMainWindow):
             OpenpyxlReadingSheetWriter(),
             campaign_id=campaign_id,
             dal_id=dal_id,
-            revision=lambda: self.reader.revision_id,
-            selected_anchor=self._selected_anchor,
-            navigate=lambda anchor: self.reader.navigate_to(
-                anchor.location, anchor.logical_position
-            ),
-            source_path=lambda: self.document.current_path,
+            revision=lambda: self.current_selection.revision_id if self.current_selection else None,
+            selected_anchor=lambda: None,
+            navigate=None,
+            source_path=lambda: path,
         )
-        self.reader.revision_changed.connect(panel.refresh)
-        self.reader.text.selectionChanged.connect(panel.refresh_action_state)
         dock = QDockWidget("Remarques", self)
         dock.setObjectName("reviewFindingsDock")
         dock.setWidget(panel)
@@ -656,23 +520,6 @@ class Workspace(QMainWindow):
 
     def _update_findings_count(self, count: int) -> None:
         self.findings_action.setText(f"Remarques ({count})")
-
-    def _selected_anchor(self) -> DocumentAnchor | None:
-        selected = self.reader.selected_text_and_location()
-        revision_id = self.reader.revision_id
-        if selected is None or revision_id is None:
-            return None
-        excerpt, location, logical_position, page = selected
-        return DocumentAnchor(
-            revision_id=revision_id,
-            location=location,
-            page=page,
-            page_provenance=PageProvenance.MANUAL
-            if page is not None and location is None
-            else None,
-            excerpt=excerpt,
-            logical_position=logical_position,
-        )
 
     def export_campaign_findings(self, selected_campaign: CampaignId | None = None) -> None:
         campaign_id = selected_campaign or self.current_campaign or self.home.current_campaign
@@ -748,13 +595,6 @@ class Workspace(QMainWindow):
         if not self._can_leave_native_word():
             event.ignore()
             return
-        if self.document.job is not None:
-            status(self.message, "Attendez la fin de l’ouverture du document.", "error")
-            event.ignore()
-        else:
-            self._save_reading_position()
-            if not self.preferences.sync():
-                status(
-                    self.message, "Impossible d’enregistrer les préférences d’affichage.", "error"
-                )
-            super().closeEvent(event)
+        if not self.preferences.sync():
+            status(self.message, "Impossible d’enregistrer les préférences d’affichage.", "error")
+        super().closeEvent(event)

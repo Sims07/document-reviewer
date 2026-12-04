@@ -27,13 +27,13 @@ class WordReviewCopyStore:
         content = read_limited(source)
         if sha256(content).hexdigest() != fingerprint:
             raise DocumentError("La révision source a changé. Rouvrez le DAL.")
-        validate_word_input(content)
+        validate_word_input(content, native=True)
         destination = self.path_for(campaign, dal, revision)
         try:
             if destination.is_symlink():
                 raise DocumentError("Lien de fichier non autorisé.")
             if destination.exists():
-                validate_word_input(read_limited(destination))
+                validate_word_input(read_limited(destination), native=True)
                 return destination
             destination.parent.mkdir(parents=True, exist_ok=True)
             with TemporaryDirectory(dir=destination.parent) as temp:

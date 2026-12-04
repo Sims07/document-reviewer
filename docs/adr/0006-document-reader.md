@@ -1,6 +1,6 @@
 # ADR-0006 — Lecture locale du DAL et provenance de la pagination
 
-- Statut : accepté le 2 décembre 2026 ; décision révisée après recette du socle.
+- Statut : remplacé pour le parcours de relecture par [ADR-0011](0011-native-word-review.md). Les règles de provenance restent applicables aux ancrages existants.
 
 L’ancrage des futures remarques doit survivre à la navigation et rester rattaché à une révision. Un rendu HTML d’un DOCX ne garantit pas les sauts de page Word. Une conversion distante transmettrait le DAL.
 

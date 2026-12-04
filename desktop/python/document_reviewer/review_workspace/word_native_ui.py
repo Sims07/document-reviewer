@@ -1,4 +1,4 @@
-"""Experimental native HWND host, independent of the passive document reader."""
+"""Host the Word Desktop window for the selected DAL."""
 
 import os
 import sys
@@ -45,10 +45,9 @@ def select_word_window(
 class NativeWordPane(QWidget):
     """Only attaches the uniquely named review copy, never an existing window."""
 
-    failed = Signal()
     released = Signal()
 
-    def __init__(self) -> None:
+    def __init__(self, reopen: Callable[[], None], maximize: Callable[[], None]) -> None:
         super().__init__()
         self.job: PrepareCopy | None = None
         self.handle: int | None = None
@@ -57,12 +56,15 @@ class NativeWordPane(QWidget):
         self.path: Path | None = None
         self.previous: set[int] = set()
         self.deadline = 0.0
+        self.confirm_deadline = 0.0
         self.original_style = 0
         self.original_ex_style = 0
         self.restore_placement: Callable[[], None] | None = None
-        self.message = QLabel("Word natif expérimental : copie locale du DAL.")
+        self.message = QLabel("Ouvrez un DAL pour l’afficher dans Word.")
         self.message.setWordWrap(True)
-        self.toolbar = CompactToolbar("Word natif")
+        self.toolbar = CompactToolbar("Document", "Actions du document")
+        self.reopen_action = self.toolbar.command("Rouvrir dans Word", reopen, "↻")
+        self.maximize_action = self.toolbar.command("Maximiser le panneau", maximize, "⤢")
         self.detach_action = self.toolbar.command("Détacher Word", self.detach_command, "↗")
         self.detach_action.setEnabled(False)
         layout = QVBoxLayout(self)
@@ -86,6 +88,7 @@ class NativeWordPane(QWidget):
         if sys.platform != "win32":
             self.fail("Word natif nécessite Windows.")
             return
+        self.reopen_action.setEnabled(False)
         status(self.message, "Préparation de la copie de relecture…")
         self.job = PrepareCopy(prepare, self)
         self.job.ready.connect(self.open_copy)
@@ -96,6 +99,7 @@ class NativeWordPane(QWidget):
 
     def finish_prepare(self) -> None:
         self.job = None
+        self.reopen_action.setEnabled(not self.busy())
 
     @staticmethod
     def windows(*, visible_only: bool) -> list[tuple[int, str, str]]:
@@ -120,12 +124,16 @@ class NativeWordPane(QWidget):
 
     def open_copy(self, path: Path) -> None:
         import pywintypes
+        import win32gui
 
         try:
-            if any(cls == "OpusApp" for _, cls, _ in self.windows(visible_only=True)):
+            before = self.windows(visible_only=False)
+            if any(
+                cls == "OpusApp" and win32gui.IsWindowVisible(handle) for handle, cls, _ in before
+            ):
                 self.fail("Fermez les autres fenêtres Word avant d’activer Word natif.")
                 return
-            self.previous = {handle for handle, _, _ in self.windows(visible_only=False)}
+            self.previous = {handle for handle, _, _ in before}
             self.path = path
             os.startfile(str(path))
         except (OSError, ImportError, pywintypes.error):
@@ -152,7 +160,7 @@ class NativeWordPane(QWidget):
                 self.attach(candidate)
                 return
         if time.monotonic() >= self.deadline:
-            self.fail("Fenêtre Word introuvable. Utilisez l’aperçu ou fermez Word et réessayez.")
+            self.fail("Fenêtre Word introuvable. Vérifiez Word et l’association des fichiers DOCX.")
 
     def attach(self, handle: int) -> None:
         import pywintypes
@@ -168,11 +176,11 @@ class NativeWordPane(QWidget):
                 win32gui.SetWindowPlacement(handle, placement)
 
             self.restore_placement = restore
-            self.host.winId()
             foreign = QWindow.fromWinId(handle)
             if foreign is None:
                 self.fail("Qt ne peut pas intégrer cette fenêtre Word.")
                 return
+            self.host.winId()
             self.handle = handle
             self.foreign = foreign
             self.container = QWidget.createWindowContainer(foreign, self.host)
@@ -180,9 +188,11 @@ class NativeWordPane(QWidget):
             self.host_layout.addWidget(self.container)
             self.detach_action.setEnabled(True)
             status(self.message, "Word détecté — vérification du rattachement…")
-            QTimer.singleShot(500, self.confirm)
+            self.confirm_deadline = time.monotonic() + 5.0
+            QTimer.singleShot(250, self.confirm)
         except (pywintypes.error, RuntimeError):
             if self.handle is not None and not self.detach():
+                self.detach_action.setEnabled(True)
                 status(self.message, "Intégration incertaine. Détachez Word.", "error")
             else:
                 self.fail("Intégration Word refusée.")
@@ -196,14 +206,19 @@ class NativeWordPane(QWidget):
             return
         try:
             if win32gui.IsChild(int(self.host.winId()), self.handle) or (
-                win32gui.GetAncestor(self.handle, win32con.GA_ROOT)
-                == win32gui.GetAncestor(int(self.winId()), win32con.GA_ROOT)
+                win32gui.GetAncestor(self.handle, win32con.GA_ROOT) == int(self.window().winId())
             ):
                 status(self.message, "Word natif — copie locale de relecture.", "success")
                 return
         except pywintypes.error:
             pass
-        status(self.message, "Word détecté. Vérifiez le panneau avant de commenter.")
+        if time.monotonic() < self.confirm_deadline:
+            QTimer.singleShot(250, self.confirm)
+        else:
+            status(
+                self.message,
+                "Word détecté. Si la fenêtre reste séparée, détachez-la puis réessayez.",
+            )
 
     def detach_command(self) -> None:
         self.detach()
@@ -262,8 +277,9 @@ class NativeWordPane(QWidget):
         self.handle = None
         self.restore_placement = None
         self.detach_action.setEnabled(False)
+        self.reopen_action.setEnabled(not self.busy())
 
     def fail(self, message: str) -> None:
         self.timer.stop()
         status(self.message, message, "error")
-        self.failed.emit()
+        self.reopen_action.setEnabled(not self.busy())

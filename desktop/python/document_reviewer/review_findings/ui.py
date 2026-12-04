@@ -164,7 +164,7 @@ class ReviewFindingsPanel(QWidget):
         dal_id: DalId,
         revision: Callable[[], DocumentRevisionId | None],
         selected_anchor: Callable[[], DocumentAnchor | None],
-        navigate: Callable[[DocumentAnchor], bool],
+        navigate: Callable[[DocumentAnchor], bool] | None,
         source_path: Callable[[], Path | None],
         parent: QWidget | None = None,
     ) -> None:
@@ -379,7 +379,18 @@ class ReviewFindingsPanel(QWidget):
         if finding is None or revision is None or finding.origin is FindingOrigin.WORD:
             return
         selected = self.selected_anchor() if finding.revision_id != revision else finding.anchor
-        if finding.anchor is not None and finding.revision_id != revision and selected is None:
+        needs_manual_anchor = (
+            self.navigate is None
+            and finding.anchor is not None
+            and finding.revision_id != revision
+            and selected is None
+        )
+        if (
+            finding.anchor is not None
+            and finding.revision_id != revision
+            and selected is None
+            and not needs_manual_anchor
+        ):
             status(
                 self.status,
                 "Sélectionnez le passage de la nouvelle révision avant de modifier cette remarque.",
@@ -402,6 +413,8 @@ class ReviewFindingsPanel(QWidget):
         while dialog.exec() == QDialog.DialogCode.Accepted:
             try:
                 text, priority, jira, anchor, reviewer = dialog.values()
+                if needs_manual_anchor and anchor is None:
+                    raise ValueError("Indiquez une page ou un passage de la nouvelle révision.")
                 self.service.update(
                     self.campaign_id,
                     self.dal_id,
@@ -445,7 +458,12 @@ class ReviewFindingsPanel(QWidget):
     def navigate_to_selected(self) -> None:
         finding = self._selected_finding()
         revision = self.revision()
-        if finding is None or finding.anchor is None or finding.origin is FindingOrigin.WORD:
+        if (
+            self.navigate is None
+            or finding is None
+            or finding.anchor is None
+            or finding.origin is FindingOrigin.WORD
+        ):
             return
         if revision is None or finding.anchor.state_for(revision) == AnchorState.CHECK_REQUIRED:
             status(
@@ -592,6 +610,7 @@ class ReviewFindingsPanel(QWidget):
         self.delete_button.setEnabled(editable)
         self.navigate_button.setEnabled(
             finding is not None
+            and self.navigate is not None
             and editable
             and finding.anchor is not None
             and (finding.anchor.location is not None or finding.anchor.logical_position is not None)
