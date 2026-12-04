@@ -6,6 +6,9 @@ Ce test utilise l'association DOCX Windows, recherche une nouvelle fenêtre
 Word de classe OpusApp avec le nom unique du document fictif et tente
 QWindow.fromWinId / QWidget.createWindowContainer. Aucun changement de
 dépendance, de registre, de sécurité Office ou de contrat métier.
+Le POC autonome utilise les widgets Qt standards : il ne dépend pas du Design
+System ni de la version de Document Reviewer installée. Les écrans métier
+restent soumis au Design System partagé.
 
 ## Recette sur le poste autorisé
 
@@ -40,7 +43,8 @@ redimensionnement, focus, détachement et fermeture. Ne partager que des
 résultats génériques sans document ni données professionnelles.
 
 Les tests automatisés portent sur le filtrage des fenêtres et le fichier
-synthétique, pas sur l'intégration inter-processus réelle. Qt et Windows
+synthétique et le démarrage du script copié hors du dépôt sous Windows,
+pas sur l'intégration inter-processus réelle. Qt et Windows
 documentent des limites de focus, géométrie et DPI ; la compatibilité n'est
 pas présumée. Le POC ne ferme ni ne tue Word, ne touche pas aux DAL, campagnes,
 SQLite ou référentiels et ne modifie pas le lecteur actuel.
