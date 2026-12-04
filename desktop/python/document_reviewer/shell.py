@@ -748,10 +748,11 @@ class _WindowsWordMinimizeFilter(QAbstractNativeEventFilter):
         self, event_type: QByteArray | bytes | bytearray | memoryview, message: int
     ) -> tuple[bool, int]:
         workspace = self._workspace()
+        tag = event_type.data() if isinstance(event_type, QByteArray) else bytes(event_type)
         if (
             workspace is None
             or not workspace.document.attached()
-            or bytes(event_type) not in (b"windows_generic_MSG", b"windows_dispatcher_MSG")
+            or tag not in (b"windows_generic_MSG", b"windows_dispatcher_MSG")
             or not message
         ):
             return False, 0
