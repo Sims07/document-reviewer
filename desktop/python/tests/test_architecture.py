@@ -21,9 +21,8 @@ LAYERS = {
     "document_ui": {"application", "domain", "ports", "local_file", "design_system", "api"},
     "pdf_ui": {"domain", "ports", "docx_ui", "api"},
     "docx_ui": {"ports"},
-    "word_copy": {"adapters", "local_file", "ports"},
     "word_comments": {"domain"},
-    "word_native_ui": {"ports", "design_system"},
+    "word_native_ui": {"design_system"},
 }
 ROOT_LAYERS = {
     "__main__",

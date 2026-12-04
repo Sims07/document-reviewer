@@ -322,7 +322,8 @@ def test_workspace_restores_selected_campaign_and_dal(qtbot, tmp_path, monkeypat
     product = service.create_product("Produit synthétique")
     version = service.create_version(product.product_id, "2.0")
     campaign = service.create_campaign(version.version_id, "Reprise après fermeture")
-    source = synthetic_docx(tmp_path / "dal-synthetique.docx")
+    field = '<w:fldSimple w:instr="AUTHOR"/>'
+    source = synthetic_docx(tmp_path / "dal-synthetique.docx", field)
     item = service.import_documents(campaign.campaign_id, [source])[0]
     service.save_selection(campaign.campaign_id, item.item_id)
     references = SQLiteReferenceCatalog(database)
@@ -335,15 +336,12 @@ def test_workspace_restores_selected_campaign_and_dal(qtbot, tmp_path, monkeypat
 
     opened = []
 
-    def open_word(pane, prepare):
+    def open_word(pane, path):
         assert pane.isVisible()
-        opened.append(prepare())
+        opened.append(path)
 
     monkeypatch.setattr(NativeWordPane, "start", open_word)
     with open_workspace(database) as window:
-        monkeypatch.setattr(
-            window.word_copies, "copy_file", lambda src, dst: dst.write_bytes(src.read_bytes())
-        )
         window.show()
         qtbot.waitUntil(lambda: bool(opened))
         assert window.current_id == item.item_id
@@ -355,10 +353,31 @@ def test_workspace_restores_selected_campaign_and_dal(qtbot, tmp_path, monkeypat
         assert window.sources["confluence"].address.text() == confluence
         assert ("sso.example.invalid", 443) in window.sources["confluence"].page.policy.allowed
         assert ("sso.example.invalid", 443) not in window.sources["megaopex"].page.policy.allowed
-        assert opened == [
-            window.word_copies.path_for(item.campaign_id, item.dal_id, item.revision.revision_id)
-        ]
+        assert opened == [source.resolve()]
+        assert not (tmp_path / "word-review-copies").exists()
         assert opened[0].read_bytes() == source.read_bytes()
+        synthetic_docx(
+            source,
+            '<w:p><w:commentRangeStart w:id="7"/><w:r><w:t>Edited DAL</w:t></w:r>'
+            '<w:commentRangeEnd w:id="7"/></w:p>',
+        )
+        with ZipFile(source, "a") as archive:
+            archive.writestr(
+                "word/comments.xml",
+                '<w:comments xmlns:w="http://schemas.openxmlformats.org/'
+                'wordprocessingml/2006/main">'
+                '<w:comment w:id="7" w:author="Alice" w:date="2026-12-04T08:00:00Z">'
+                "<w:p><w:r><w:t>Commentaire synthétique</w:t></w:r></w:p>"
+                "</w:comment></w:comments>",
+            )
+        window.document.released.emit()
+        assert window.current_selection.revision_id != item.revision.revision_id
+        updated = window.campaigns.get_item(item.item_id)
+        assert window.current_selection.revision_id == updated.revision.revision_id
+        findings = window._saved_word_findings(item.campaign_id, item.dal_id)
+        assert len(findings) == 1
+        assert findings[0].text == "Commentaire synthétique"
+        assert findings[0].revision_id == window.current_selection.revision_id
         for source_panel in window.sources.values():
             source_panel.view.stop()
 

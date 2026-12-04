@@ -29,7 +29,7 @@ _PRIORITY = re.compile(r"#\s*([0-9])\b")
 
 
 class WordCommentsError(OSError):
-    """The saved copy could not be read completely."""
+    """The saved document could not be read completely."""
 
 
 def _xml(archive: ZipFile, name: str) -> Element:
@@ -92,7 +92,7 @@ def read_word_comments(
         with path.open("rb") as stream:
             data = stream.read(_MAX_PACKAGE + 1)
         if len(data) > _MAX_PACKAGE:
-            raise WordCommentsError("Copie Word trop volumineuse.")
+            raise WordCommentsError("Document Word trop volumineux.")
         with ZipFile(BytesIO(data)) as archive:
             names = archive.namelist()
             if len(names) != len(set(names)) or len(names) > 10_000:

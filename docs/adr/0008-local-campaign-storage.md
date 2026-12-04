@@ -18,7 +18,7 @@ Les migrations additives du schéma de l’espace de relecture conservent les as
 ## Conséquences
 
 - Les données survivent au redémarrage et restent dans le profil local du poste.
-- Les documents originaux restent à leur emplacement et sont ouverts en lecture seule par le lecteur.
+- Les documents originaux restent à leur emplacement et sont ouverts dans Word Desktop pour édition explicite (ADR-0011).
 - La sauvegarde et la restauration se font application fermée en copiant le fichier SQLite depuis/vers un emplacement professionnel autorisé.
 - Le remplacement d’un document déplacé conserve l’identité du DAL et exige une réassociation locale.
 - Les remarques restent dans `review_findings` ; le shell fournit le compteur issu du service au tableau sans accès aux tables d’un autre contexte. La valeur est indisponible si le service est absent ou si la lecture échoue.

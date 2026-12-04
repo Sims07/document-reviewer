@@ -31,7 +31,7 @@ Le DAL ouvre ses deux références lors de la reprise de la relecture. Le menu �
 1. Ouvrir les trois panneaux sur les tailles d’écran disponibles. À 100 %, 125 % et 150 % de mise à l’échelle Windows, vérifier la hauteur des barres, le focus, les infobulles, le menu de débordement et les séparateurs à la souris puis au clavier.
 2. Dans chaque panneau, utiliser « Afficher ou modifier l’adresse ». Dans « ⋯ » puis « Paramètres avancés · Accès au référentiel », l’adresse principale désigne le site du référentiel. Les sites supplémentaires sont ceux dont il a besoin pour ouvrir la page de connexion professionnelle ou afficher certaines ressources. Ajouter uniquement les sites connus et approuvés, une adresse HTTPS par ligne. Tester la connexion et la déconnexion séparément, puis précédent, suivant, copie de l’adresse, actualisation et zoom. Depuis une page qui demande un site inconnu, ouvrir « Examiner un site bloqué », vérifier l’adresse, refuser puis réessayer. Après approbation explicite, actualiser la page et vérifier la reprise. Vérifier le refus d’une erreur TLS, d’un téléchargement et d’une demande de permission. Si le SSO exige une fenêtre secondaire ou un certificat client, utiliser le navigateur professionnel approuvé et consigner le résultat localement.
 3. Fermer les autres fenêtres Word et ouvrir un DOCX synthétique depuis une campagne. Vérifier que le ruban et le document se trouvent dans le panneau Document, puis redimensionner ce panneau et passer le focus d'un panneau à l'autre.
-4. Commenter dans Word, enregistrer avec Ctrl+S, puis actualiser les remarques. Vérifier le commentaire dans la fiche Excel, la reprise de la copie et l'intégrité de l'original.
+4. Commenter dans Word, enregistrer avec Ctrl+S, puis actualiser les remarques. Vérifier le commentaire dans la fiche Excel et dans le DAL original après réouverture.
 5. Vérifier le détachement et la fermeture normale de Word. En cas d'échec, lire le message dans le panneau Document, résoudre la cause et utiliser « Rouvrir dans Word ».
 6. Associer deux références synthétiques à deux DAL, dont un lien avec des paramètres et un fragment. Alterner entre les DAL, consulter une autre page et revenir à la référence. Vérifier la reprise après un échec réseau.
 7. Fermer puis relancer l’application : la campagne et le DAL précédemment sélectionnés doivent être restaurés avec leurs deux références. Les profils WebEngine sont éphémères ; il peut être nécessaire de s’authentifier de nouveau. En cas d’arrêt brutal, faire traiter les éventuels résidus `document-reviewer-*` du dossier temporaire local selon les règles de purge du poste.
@@ -82,15 +82,16 @@ fermeture du fichier dans Word avant de rouvrir un DAL dans l’application.
 En cas de blocage, le panneau Document indique la cause connue et propose
 « Rouvrir dans Word ».
 
-La copie modifiable est sous `word-review-copies` dans le profil local, par
-campagne, DAL et révision. Sauvegarder la base et ce dossier ensemble,
-application et Word fermés. Voir [ADR-0011](../../docs/adr/0011-native-word-review.md).
+Le fichier original est ouvert à son emplacement. Ctrl+S modifie le DAL
+lui-même ; aucune copie de relecture n’est créée. Les anciennes copies locales
+éventuelles sont laissées intactes et ne sont pas importées automatiquement.
+Voir [ADR-0011](../../docs/adr/0011-native-word-review.md).
 
 ### Remarques Word et FDL
 
 Enregistrer les commentaires dans Word (Ctrl+S), puis actualiser les remarques.
 Les lignes Word sont en lecture seule dans Document Reviewer ; les modifier dans Word.
-L’export FDL relit la copie enregistrée de la révision courante et les remarques locales.
-Les anciennes copies restent conservées. En cas de lecture impossible, fermer Word
+L’export FDL relit le DAL original enregistré et les remarques locales.
+En cas de lecture impossible, fermer Word
 et réessayer. La position textuelle ne constitue pas un numéro de page Word réel.
 Voir [ADR-0012](../../docs/adr/0012-word-comments.md).
