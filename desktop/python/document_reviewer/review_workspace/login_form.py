@@ -14,8 +14,10 @@ const visible = (field) => !field.matches(':disabled') && !field.readOnly &&
 const permitted = (field) => field.autocomplete.trim().toLowerCase() !== 'off';
 const matching = [];
 for (const form of document.forms) {
-    if (form.method !== 'post' || !permitted(form) ||
-        new URL(form.action, location.href).origin !== scope.origin ||
+    const action = new URL(form.action, location.href);
+    if (form.method !== 'post' || !permitted(form) || action.origin !== scope.origin ||
+        action.username || action.password ||
+        (scope.actions && !scope.actions.includes(action.pathname)) ||
         (form.target && form.target !== '_self')) continue;
     const elements = Array.from(form.elements);
     if (elements.some((element) => element.hasAttribute('formaction') ||
@@ -33,7 +35,10 @@ for (const form of document.forms) {
         visible(input) && permitted(input) &&
         (input.autocomplete.toLowerCase().split(/\s+/).includes('username') ||
          /^(os_username|username|user|email|login|j_username)$/i.test(input.name)));
-    if (users.length === 1) matching.push([users[0], password]);
+    if (users.length !== 1) continue;
+    if (scope.actions && (users[0].name.toLowerCase() !== 'os_username' ||
+        password.name.toLowerCase() !== 'os_password')) continue;
+    matching.push([users[0], password]);
 }
 if (matching.length !== 1) return false;
 const [[user, password]] = matching;
@@ -52,12 +57,32 @@ def login_scope(address: str) -> LoginScope | None:
     return LoginScope(origin_address(site), path)
 
 
+_ATLASSIAN_LOGIN_ACTIONS = ("login.action", "dologin.action")
+
+
+def can_reuse_login(saved: LoginScope, current: LoginScope) -> bool:
+    if saved.origin != current.origin:
+        return False
+    if saved.path == current.path:
+        return True
+    saved_context, _, saved_action = saved.path.rpartition("/")
+    current_context, _, current_action = current.path.rpartition("/")
+    return (
+        saved_context == current_context
+        and saved_action in _ATLASSIAN_LOGIN_ACTIONS
+        and current_action in _ATLASSIAN_LOGIN_ACTIONS
+    )
+
+
 def login_script(scope: LoginScope, login: SourceLogin | None = None) -> str:
-    location = json.dumps({"origin": scope.origin, "path": scope.path})
+    actions = None
     finish = "return !password.value;"
     if login is not None:
-        if login.scope != scope:
+        if not can_reuse_login(login.scope, scope):
             raise ValueError("Adresse de connexion différente.")
+        if login.scope.path != scope.path:
+            context = scope.path.rpartition("/")[0]
+            actions = [f"{context}/{name}" for name in _ATLASSIAN_LOGIN_ACTIONS]
         secret = json.dumps([login.username, login.password])
         finish = f"""
 const [username, secret] = {secret};
@@ -66,5 +91,6 @@ user.value = username;
 password.value = secret;
 return true;
 """
+    location = json.dumps({"origin": scope.origin, "path": scope.path, "actions": actions})
     # No event handlers, network calls, form submission, or returned field values.
     return f"(() => {{ const scope = {location}; {_FORM} {finish} }})()"

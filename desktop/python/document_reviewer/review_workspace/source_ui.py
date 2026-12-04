@@ -91,7 +91,12 @@ class SourcePanel(QWidget):
         )
         self.toolbar.command("Paramètres avancés · Accès au référentiel…", self.edit_access)
         self.login_controls = (
-            SourceLoginControls(self, self._ready_login_page, credential_store)
+            SourceLoginControls(
+                self,
+                self._ready_login_page,
+                credential_store,
+                self._confirm_login_saved,
+            )
             if kind == "confluence" and credential_store is not None
             else None
         )
@@ -162,6 +167,9 @@ class SourcePanel(QWidget):
         )
         self._connect_page(page)
         self._update_actions()
+
+    def _confirm_login_saved(self) -> None:
+        status(self.message, "Connexion Confluence mémorisée dans le coffre Windows.", "success")
 
     def _ready_login_page(self) -> SourcePage | None:
         return (
