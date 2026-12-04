@@ -59,6 +59,7 @@ def main() -> int:
                 lambda release, cancel: stage_release(Path(root), release, cancel),
                 os.environ.get("DR_UPDATE_RESULT", ""),
                 version=version,
+                restart_blocker=window.word_close_blocker,
             )
             window.statusBar().addPermanentWidget(panel)
         if diagnostics_available:

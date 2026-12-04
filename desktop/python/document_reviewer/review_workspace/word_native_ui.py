@@ -70,8 +70,11 @@ class NativeWordPane(QWidget):
         self.timer.setInterval(250)
         self.timer.timeout.connect(self.poll)
 
+    def attached(self) -> bool:
+        return self.handle is not None
+
     def busy(self) -> bool:
-        return self.timer.isActive() or self.handle is not None
+        return self.timer.isActive() or self.attached()
 
     def start(self, path: Path) -> None:
         if self.busy():

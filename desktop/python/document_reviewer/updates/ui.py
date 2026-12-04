@@ -53,10 +53,12 @@ class UpdatePanel(QWidget):
         previous_result: str = "",
         *,
         version: str = "",
+        restart_blocker: Callable[[], str | None] | None = None,
     ) -> None:
         super().__init__(window)
         self.app = app
         self.host_window = window
+        self.restart_blocker = restart_blocker
         self.check = check
         self.stage = stage
         self.release: Release | None = None
@@ -169,9 +171,17 @@ class UpdatePanel(QWidget):
         self.button.setText("Voir la mise à jour" if self.release else "Rechercher une mise à jour")
 
     def restart(self) -> None:
+        reason = self.restart_blocker() if self.restart_blocker is not None else None
+        if reason is not None:
+            status(self.label, reason, "error")
+            return
         self.app.setQuitOnLastWindowClosed(False)
         if self.host_window.close():
             self.app.exit(UPDATE_EXIT)
         else:
             self.app.setQuitOnLastWindowClosed(True)
-            status(self.label, "Terminez l'opération en cours, puis réessayez.", "error")
+            status(
+                self.label,
+                "Fermez les fenêtres de dialogue ouvertes, puis retentez le redémarrage.",
+                "error",
+            )
