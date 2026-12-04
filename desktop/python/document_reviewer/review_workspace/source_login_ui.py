@@ -1,6 +1,7 @@
 """Opt-in password manager for the isolated Confluence top-level page."""
 
 from collections.abc import Callable
+from dataclasses import replace
 
 from PySide6.QtCore import Qt
 from PySide6.QtWebEngineCore import QWebEngineScript
@@ -15,7 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from .browser import SourcePage
-from .login_form import can_reuse_login, login_scope, login_script
+from .login_form import can_reuse_login, login_scope, login_script, supports_auto_submit
 from .ports import CredentialStoreError, LoginScope, SourceCredentialStore, SourceLogin
 
 
@@ -31,6 +32,7 @@ class SourceLoginControls:
         self.ready_page = ready_page
         self.store = store
         self.saved_notice = saved_notice
+        self._auto_attempted = False
 
     def _active(self) -> tuple[SourcePage, LoginScope] | None:
         page = self.ready_page()
@@ -74,7 +76,8 @@ class SourceLoginControls:
             "Vérifiez cette adresse avant de saisir vos identifiants. "
             "Le coffre Windows conserve une seule connexion Confluence pour ce compte Windows. "
             "Cet enregistrement remplace le précédent. "
-            "Le formulaire sera prérempli sur cette adresse ; vous validerez la connexion."
+            "Le formulaire sera prérempli sur cette adresse. Pour qu’il soit aussi validé, "
+            "activez « Connexion automatique Confluence… » dans le menu."
         )
         notice.setTextFormat(Qt.TextFormat.PlainText)
         notice.setWordWrap(True)
@@ -120,6 +123,53 @@ class SourceLoginControls:
         self.saved_notice()
         self.fill()
 
+    def configure_auto_submit(self) -> None:
+        try:
+            login = self.store.load()
+            if login is None:
+                self._warning("Mémorisez d’abord une connexion Confluence.")
+                return
+            if not supports_auto_submit(login.scope):
+                self._warning("La validation automatique exige le formulaire natif de Confluence.")
+                return
+            enable = not login.auto_submit
+            action = "Activer" if enable else "Désactiver"
+            question = (
+                "Document Reviewer appuiera sur « Log in » après le préremplissage. "
+                "Si la tentative échoue, terminez la connexion à la main."
+                if enable
+                else "Le formulaire sera toujours prérempli, mais vous devrez le valider."
+            )
+            decision = QMessageBox.question(
+                self.owner,
+                f"{action} la connexion automatique ?",
+                f"{login.scope.origin}{login.scope.path}\n\n{question}",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if decision != QMessageBox.StandardButton.Yes:
+                return
+            if self.store.load() != login:
+                self._warning("La connexion mémorisée a changé. Réessayez.")
+                return
+            updated = replace(login, auto_submit=enable)
+            self.store.save(updated)
+            if self.store.load() != updated:
+                raise CredentialStoreError
+        except CredentialStoreError:
+            self._warning("Le coffre Windows n’a pas confirmé le réglage de connexion automatique.")
+            return
+        QMessageBox.information(
+            self.owner,
+            "Connexion Confluence",
+            "Validation automatique activée. Actualisez la page de connexion pour l’utiliser."
+            if enable
+            else "Validation automatique désactivée.",
+        )
+
+    def reference_restored(self) -> None:
+        self._auto_attempted = False
+
     def fill(self, *, interactive: bool = False) -> None:
         active = self._active()
         if active is None:
@@ -161,7 +211,23 @@ class SourceLoginControls:
                         "de mémoriser la connexion sur cette page."
                     )
                 return
-            page.runJavaScript(login_script(scope, login), world, filled)
+            submit = (
+                not interactive
+                and login.auto_submit
+                and supports_auto_submit(scope)
+                and not self._auto_attempted
+            )
+            if submit:
+                # Reserve the one attempt before WebEngine can navigate to a login error.
+                self._auto_attempted = True
+
+            def applied(result: object) -> None:
+                if submit and self._active() == active and (result is True or result is False):
+                    # A recognized page did not submit the form.
+                    self._auto_attempted = False
+                filled(result)
+
+            page.runJavaScript(login_script(scope, login, submit=submit), world, applied)
 
         page.runJavaScript(login_script(scope), world, detected)
 

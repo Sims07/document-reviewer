@@ -58,6 +58,7 @@ class SourceLogin:
     scope: LoginScope
     username: str = field(repr=False)
     password: str = field(repr=False)
+    auto_submit: bool = False
 
 
 class CredentialStoreError(Exception):
