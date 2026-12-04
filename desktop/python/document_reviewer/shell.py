@@ -695,7 +695,8 @@ class Workspace(QMainWindow):
         except (PersistenceError, OSError, ValueError):
             status(
                 self.message,
-                "Impossible de lire toutes les remarques. Enregistrez puis fermez Word et réessayez.",
+                "Impossible de lire toutes les remarques. "
+                "Enregistrez puis fermez Word et réessayez.",
                 "error",
             )
             return
