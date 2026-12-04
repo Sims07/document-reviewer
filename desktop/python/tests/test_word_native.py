@@ -150,3 +150,31 @@ def test_detaching_for_minimize_does_not_close_or_save_the_original(qtbot, tmp_p
         "show",
     ]
     assert path.read_bytes() == b"synthetic DAL"
+
+
+def test_visible_word_check_distinguishes_closed_from_unavailable(qtbot, monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    from document_reviewer.review_workspace import word_native_ui
+
+    pane = NativeWordPane(lambda: None, lambda: None)
+    qtbot.addWidget(pane)
+    monkeypatch.setattr(word_native_ui, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setitem(sys.modules, "pywintypes", SimpleNamespace(error=OSError))
+    windows = [(1, "Other", "Fictif"), (2, "OpusApp", "DAL fictif - Word")]
+
+    def enumerate_windows(*, visible_only):
+        assert visible_only
+        return windows
+
+    monkeypatch.setattr(pane, "windows", enumerate_windows)
+    assert pane.visible_word_open() is True
+    windows.pop()
+    assert pane.visible_word_open() is False
+
+    def unavailable(*, visible_only):
+        raise OSError("Accès synthétiquement indisponible")
+
+    monkeypatch.setattr(pane, "windows", unavailable)
+    assert pane.visible_word_open() is None
