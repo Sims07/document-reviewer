@@ -127,7 +127,7 @@ def main() -> int:
             self.container: QWidget | None = None
             self.original_style = 0
             self.original_ex_style = 0
-            self.original_placement: tuple = ()
+            self.original_placement: tuple[object, ...] = ()
             self.setWindowTitle("Document Reviewer - POC B : fenetre Word native")
             self.resize(1350, 850)
             root = QVBoxLayout(self)
@@ -158,9 +158,7 @@ def main() -> int:
             other = QWidget()
             other_layout = QVBoxLayout(other)
             other_layout.addWidget(ds.heading("Referentiel fictif"))
-            other_layout.addWidget(
-                QLabel("Testez le ruban Revision, Ctrl+Alt+M, puis Ctrl+S.")
-            )
+            other_layout.addWidget(QLabel("Testez le ruban Revision, Ctrl+Alt+M, puis Ctrl+S."))
             focus_button = QPushButton("Tester le retour du focus")
             other_layout.addWidget(focus_button)
             other_layout.addStretch()
@@ -225,6 +223,8 @@ def main() -> int:
                 if foreign is None:
                     self.say("Qt refuse cette fenetre native.", "error")
                     return
+                # Force a native parent before embedding, not during verification.
+                self.host.winId()
                 self.handle = handle
                 self.foreign = foreign
                 self.container = QWidget.createWindowContainer(foreign, self.host)
@@ -245,7 +245,9 @@ def main() -> int:
                 return
             try:
                 if win32gui.IsChild(int(self.host.winId()), self.handle):
-                    self.say("Fenetre Word integree. Testez le ruban et les commentaires.", "success")
+                    self.say(
+                        "Fenetre Word integree. Testez le ruban et les commentaires.", "success"
+                    )
                 else:
                     self.say("Word detecte mais rattachement non confirme.", "error")
             except pywintypes.error:
@@ -278,7 +280,9 @@ def main() -> int:
                     if win32gui.GetParent(handle):
                         raise RuntimeError("parent")
                 except (pywintypes.error, RuntimeError):
-                    self.say("Detachement non confirme. Ne forcez pas la fermeture de Word.", "error")
+                    self.say(
+                        "Detachement non confirme. Ne forcez pas la fermeture de Word.", "error"
+                    )
                     return False
             if self.container is not None:
                 self.host_layout.removeWidget(self.container)
@@ -289,13 +293,15 @@ def main() -> int:
             self.handle = None
             self.placeholder.show()
             self.detach_button.setEnabled(False)
-            self.say("Word laisse ouvert. Enregistrez puis fermez le document dans Word.")
+            self.say("Word laisse intact. Enregistrez puis fermez le document dans Word.")
             return True
 
         def verify(self) -> None:
             count = count_comments(self.sample)
             if count is None:
-                self.say("Fichier indisponible : enregistrez et fermez Word puis reessayez.", "error")
+                self.say(
+                    "Fichier indisponible : enregistrez et fermez Word puis reessayez.", "error"
+                )
             else:
                 self.say(
                     f"Commentaires enregistres sur disque : {count}.",
