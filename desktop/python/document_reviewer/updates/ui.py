@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..design_system import status
+from ..diagnostics import record_handled_exception
 from .api import UPDATE_EXIT, Release, UpdateCheckError
 
 
@@ -26,9 +27,12 @@ def version_label(version: str, build: int) -> str:
 
 
 class UpdateWorker(QThread):
-    def __init__(self, action: Callable[[Event], Release | None], parent: QObject) -> None:
+    def __init__(
+        self, action: Callable[[Event], Release | None], parent: QObject, operation: str
+    ) -> None:
         super().__init__(parent)
         self.action = action
+        self.operation = operation
         self.cancel = Event()
         self.result: Release | None = None
         self.error = ""
@@ -37,8 +41,12 @@ class UpdateWorker(QThread):
         try:
             self.result = self.action(self.cancel)
         except UpdateCheckError as error:
+            if not self.cancel.is_set():
+                record_handled_exception(error, self.operation)
             self.error = str(error)
-        except Exception:
+        except Exception as error:
+            if not self.cancel.is_set():
+                record_handled_exception(error, self.operation)
             self.error = "Une erreur est survenue."
 
 
@@ -53,12 +61,13 @@ class UpdatePanel(QWidget):
         previous_result: str = "",
         *,
         version: str = "",
-        restart_blocker: Callable[[], str | None] | None = None,
+        prepare_restart: Callable[[Callable[[], None], Callable[[str], None]], None] | None = None,
     ) -> None:
         super().__init__(window)
         self.app = app
         self.host_window = window
-        self.restart_blocker = restart_blocker
+        self.prepare_restart = prepare_restart
+        self.preparing_restart = False
         self.check = check
         self.stage = stage
         self.release: Release | None = None
@@ -89,6 +98,8 @@ class UpdatePanel(QWidget):
         return super().eventFilter(watched, event)
 
     def activate(self) -> None:
+        if self.preparing_restart:
+            return
         if self.worker is not None:
             self.worker.cancel.set()
             self.button.setEnabled(False)
@@ -114,7 +125,9 @@ class UpdatePanel(QWidget):
             self.stage(release, cancel)
             return None
 
-        self.worker = UpdateWorker(action, self)
+        self.worker = UpdateWorker(
+            action, self, "update_stage" if self.downloading else "update_check"
+        )
         self.worker.finished.connect(self.finished)
         self.button.setText("Annuler")
         self.worker.start()
@@ -132,6 +145,12 @@ class UpdatePanel(QWidget):
         notes.setReadOnly(True)
         notes.setAccessibleName("Nouveautés de la version proposée")
         layout.addWidget(notes)
+        if self.prepare_restart is not None:
+            explanation = QLabel(
+                "Le DAL en cours sera enregistré et fermé dans Word avant le redémarrage."
+            )
+            explanation.setWordWrap(True)
+            layout.addWidget(explanation)
         buttons = QDialogButtonBox()
         buttons.addButton("Mettre à jour et redémarrer", QDialogButtonBox.ButtonRole.AcceptRole)
         cancel = buttons.addButton("Annuler", QDialogButtonBox.ButtonRole.RejectRole)
@@ -171,10 +190,24 @@ class UpdatePanel(QWidget):
         self.button.setText("Voir la mise à jour" if self.release else "Rechercher une mise à jour")
 
     def restart(self) -> None:
-        reason = self.restart_blocker() if self.restart_blocker is not None else None
-        if reason is not None:
-            status(self.label, reason, "error")
+        if self.preparing_restart:
             return
+        if self.prepare_restart is None:
+            self._restart_now()
+            return
+        self.preparing_restart = True
+        self.button.setEnabled(False)
+        status(self.label, "Préparation du redémarrage…")
+        self.prepare_restart(self._restart_now, self._restart_blocked)
+
+    def _restart_blocked(self, reason: str) -> None:
+        self.preparing_restart = False
+        self.button.setEnabled(True)
+        status(self.label, reason, "error")
+
+    def _restart_now(self) -> None:
+        self.preparing_restart = False
+        self.button.setEnabled(True)
         self.app.setQuitOnLastWindowClosed(False)
         if self.host_window.close():
             self.app.exit(UPDATE_EXIT)

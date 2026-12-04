@@ -242,13 +242,15 @@ def test_update_panel_can_retry_failure(qtbot):
     assert panel.label.text() == "Accès à GitHub refusé."
 
 
-def test_prepared_update_names_the_word_blocker_and_retries_without_downloading(
-    qapp, qtbot, monkeypatch
-):
+def test_prepared_update_waits_for_word_and_keeps_archive_on_failure(qapp, qtbot, monkeypatch):
     window = QMainWindow()
     qtbot.addWidget(window)
-    reason = ["Word est ouvert. Enregistrez le DAL puis fermez Word, ou détachez-le."]
     events = []
+    callbacks = []
+
+    def prepare_restart(proceed, blocked):
+        callbacks.append((proceed, blocked))
+
     panel = UpdatePanel(
         qapp,
         window,
@@ -256,7 +258,7 @@ def test_prepared_update_names_the_word_blocker_and_retries_without_downloading(
         lambda: None,
         lambda *_: events.append("download"),
         "success",
-        restart_blocker=lambda: reason[0] if reason else None,
+        prepare_restart=prepare_restart,
     )
     quit_on_last = qapp.quitOnLastWindowClosed()
     monkeypatch.setattr(window, "close", lambda: events.append("close") or True)
@@ -265,12 +267,18 @@ def test_prepared_update_names_the_word_blocker_and_retries_without_downloading(
     panel.button.setText("Redémarrer et installer")
     try:
         panel.activate()
-        assert panel.label.text() == reason[0]
-        assert panel.ready
-        assert panel.button.text() == "Redémarrer et installer"
-        assert not events
-        reason.clear()
         panel.activate()
+        assert len(callbacks) == 1
+        assert not panel.button.isEnabled()
+        assert events == []
+        callbacks[0][1]("Word a refusé l’enregistrement.")
+        assert panel.label.text() == "Word a refusé l’enregistrement."
+        assert panel.ready
+        assert panel.button.isEnabled()
+        assert panel.button.text() == "Redémarrer et installer"
+        panel.activate()
+        assert len(callbacks) == 2
+        callbacks[1][0]()
         assert events == ["close", "exit"]
     finally:
         qapp.setQuitOnLastWindowClosed(quit_on_last)

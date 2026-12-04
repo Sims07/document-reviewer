@@ -164,3 +164,42 @@ def test_no_python_export_when_an_abrupt_previous_session_has_no_exception(tmp_p
     with local_diagnostics(tmp_path):
         assert not export_python_trace(tmp_path, destination)
     assert not destination.exists()
+
+
+@pytest.mark.parametrize("sink_available", [True, False])
+def test_handled_exception_prints_safe_stack_even_without_sink(tmp_path, capsys, sink_available):
+    from document_reviewer.diagnostics import export_python_trace, record_handled_exception
+
+    directory = tmp_path / "diagnostics"
+    if not sink_available:
+        directory.touch()
+    with local_diagnostics(directory) as enabled:
+        assert enabled is sink_available
+        try:
+            raise OSError(13, "https://example.invalid/?token=SYNTHETIC_SECRET", "private.docx")
+        except OSError as error:
+            record_handled_exception(error, operation="word_open")
+            record_handled_exception(error, operation="SYNTHETIC_SECRET")
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "handled/word_open" in captured.err
+    assert "builtins.PermissionError errno=13" in captured.err
+    assert "SYNTHETIC_SECRET" not in captured.err
+    assert "private.docx" not in captured.err
+    destination = tmp_path / "trace.txt"
+    assert export_python_trace(directory, destination) is sink_available
+    if sink_available:
+        report = destination.read_text(encoding="utf-8")
+        assert "handled/word_open" in report
+        assert "SYNTHETIC_SECRET" not in report
+
+
+def test_global_startup_exception_reaches_stderr_without_log_directory(tmp_path, capsys):
+    unavailable = tmp_path / "diagnostics"
+    unavailable.touch()
+    with pytest.raises(RuntimeError, match="private.docx"), local_diagnostics(unavailable):
+        raise RuntimeError("private.docx")
+    output = capsys.readouterr().err
+    assert "startup_or_main" in output
+    assert "builtins.RuntimeError" in output
+    assert "private.docx" not in output

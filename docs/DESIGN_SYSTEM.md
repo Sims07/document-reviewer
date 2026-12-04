@@ -39,7 +39,7 @@ Stories des composants et variantes significatives (actif, disabled, erreur, loa
 
 ### Navigation métier du DAL
 
-L’en-tête distingue le document courant, sa campagne et la position dans le lot. Retour aux DAL, remarques et clôture ont des libellés ; les dispositions se choisissent directement. La disposition Lecture du DAL réserve davantage de largeur au document et conserve les vues existantes. Un référentiel sans adresse propose une action explicite pour ouvrir sa page. Le zoom du document est piloté par sa barre commune, sans commande Word dupliquée. Si Word bloque « Terminer et suivant », l’en-tête explique comment enregistrer et fermer le DAL. « Détacher Word » est facultatif et ne ferme ni n’enregistre le document ; le DAL n’est terminé qu’à la nouvelle validation.
+L’en-tête distingue le document courant, sa campagne et la position dans le lot. Retour aux DAL, remarques et clôture ont des libellés ; les dispositions se choisissent directement. La disposition Lecture du DAL réserve davantage de largeur au document et conserve les vues existantes. Un référentiel sans adresse propose une action explicite pour ouvrir sa page. Le zoom du document est piloté par sa barre commune, sans commande Word dupliquée. Lors d’un départ explicite du DAL, l’en-tête affiche l’enregistrement et la fermeture Word en cours. Un seul départ est traité à la fois. En cas de refus, le message reste visible et la relecture n’est pas clôturée.
 
 ### Remarques et reprise
 

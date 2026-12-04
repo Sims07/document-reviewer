@@ -32,7 +32,8 @@ LAYERS = {
     "pdf_ui": {"domain", "ports", "docx_ui", "api"},
     "docx_ui": {"ports"},
     "word_comments": {"domain"},
-    "word_native_ui": {"design_system"},
+    "word_native_ui": {"design_system", "word_lifecycle"},
+    "word_lifecycle": set(),
 }
 ROOT_LAYERS = {
     "__main__",
@@ -106,6 +107,12 @@ def test_python_boundaries() -> None:
                     continue
                 if layer == "desktop_shortcut":
                     raise AssertionError("L’adaptateur Bureau ne dépend pas des contextes métier")
+                if target_parts[-1] == "diagnostics":
+                    assert layer in {"word_native_ui", "word_lifecycle"} or parts[1:] == [
+                        "updates",
+                        "ui",
+                    ]
+                    continue
                 if layer in ROOT_DEPENDENCIES:
                     assert target_parts[-1] in ROOT_DEPENDENCIES[layer] | {"design_system"}
                     continue

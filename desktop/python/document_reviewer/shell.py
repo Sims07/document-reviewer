@@ -1,6 +1,7 @@
 """Desktop composition root for campaigns and the three-pane review workspace."""
 
 import sys
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from uuid import UUID
@@ -14,6 +15,7 @@ from PySide6.QtCore import (
     QStandardPaths,
     Qt,
     QTimer,
+    Slot,
 )
 from PySide6.QtGui import (
     QAction,
@@ -31,7 +33,6 @@ from PySide6.QtWidgets import (
     QLabel,
     QMainWindow,
     QMessageBox,
-    QPushButton,
     QSizePolicy,
     QStackedWidget,
     QVBoxLayout,
@@ -48,7 +49,7 @@ from .design_system import (
     heading,
     status,
 )
-from .diagnostics import LOG
+from .diagnostics import LOG, record_handled_exception
 from .review_campaign.adapters import LocalDocumentInspector, SQLiteCampaignStore
 from .review_campaign.api import CampaignId, DalId, ReviewItemSummary, ReviewStatus
 from .review_campaign.application import CampaignService, MissingDocumentError
@@ -65,7 +66,7 @@ from .review_workspace.browser import create_browser
 from .review_workspace.credential_store import WindowsConfluenceCredentialStore
 from .review_workspace.ports import ReferenceStorageError
 from .review_workspace.source_ui import SourcePanel
-from .review_workspace.word_native_ui import NativeWordPane
+from .review_workspace.word_native_ui import DetachedWord, NativeWordPane, WordExitJob
 from .workspace_preferences import WorkspacePreferences
 
 
@@ -100,6 +101,8 @@ class Workspace(QMainWindow):
         self.preferences = WorkspacePreferences(database.with_name("review-workspace.ini"))
         self.document = NativeWordPane(self.reopen_word, partial(self.maximize_panel, "document"))
         self.document.released.connect(self._native_released)
+        self.word_job: WordExitJob | None = None
+        self.word_callbacks: tuple[Callable[[], None], Callable[[str], None]] | None = None
         store = SQLiteCampaignStore(database)
         self.references = SQLiteReferenceCatalog(database)
         self.campaigns = CampaignService(store, self.references, LocalDocumentInspector())
@@ -229,14 +232,7 @@ class Workspace(QMainWindow):
         header_layout.addLayout(context)
         header_layout.addWidget(self.toolbar)
         self.finish_feedback = ReviewFeedback("")
-        self.detach_before_finish = QPushButton("Détacher Word")
-        self.detach_before_finish.setToolTip("Ouvrir Word à part sans fermer ni enregistrer le DAL")
-        self.detach_before_finish.clicked.connect(self._detach_word_to_finish)
-        self.detach_before_finish.hide()
-        finish_help = QHBoxLayout()
-        finish_help.addWidget(self.finish_feedback, 1)
-        finish_help.addWidget(self.detach_before_finish, alignment=Qt.AlignmentFlag.AlignTop)
-        header_layout.addLayout(finish_help)
+        header_layout.addWidget(self.finish_feedback)
         layout.addWidget(header)
         layout.addWidget(self.review_layout, 1)
         self.stack.addWidget(review_page)
@@ -252,24 +248,19 @@ class Workspace(QMainWindow):
             self.open_item(self.current_id)
 
     def _native_released(self) -> None:
-        refreshed = self._refresh_current_revision()
+        if self.word_job is not None:
+            return
+        self._refresh_current_revision()
         if self.findings_panel is not None:
             self.findings_panel.refresh()
-        if self.finish_feedback.text():
-            self.detach_before_finish.hide()
-            if refreshed and self.document.visible_word_open() is False:
-                status(
-                    self.finish_feedback,
-                    "Word est fermé. Cliquez sur « Terminer et suivant ».",
-                    "success",
-                )
 
     def _refresh_current_revision(self) -> bool:
         if self.current_id is None:
             return True
         try:
             item = self.campaigns.refresh_file(self.current_id)
-        except (OSError, ValueError):
+        except (OSError, ValueError) as error:
+            record_handled_exception(error, "workspace_navigation")
             status(self.message, "Impossible de relire le DAL enregistré.", "error")
             return False
         self.current_selection = DocumentSelection(
@@ -281,19 +272,112 @@ class Workspace(QMainWindow):
         self._update_actions(item.status)
         return True
 
-    def word_close_blocker(self) -> str | None:
-        if self.document.attached():
-            return "Word est ouvert. Enregistrez le DAL puis fermez Word, ou détachez-le."
-        if self.document.busy():
-            return "Word est en cours d’ouverture. Réessayez quand le DAL est affiché."
-        return None
+    def _word_exit_target(self) -> DetachedWord | None:
+        if self.word_job is not None:
+            raise OSError("Enregistrement et fermeture du DAL déjà en cours.")
+        target = self.document.save_close_target()
+        if target is None:
+            if self.document.busy():
+                raise OSError("Word est en cours d’ouverture. Réessayez quand le DAL est affiché.")
+            return None
+        if self.current_id is not None:
+            source = self.campaigns.get_item(self.current_id).source_path
+            if target.path.resolve() != Path(source).resolve():
+                raise OSError(
+                    "Le DAL ouvert ne correspond pas à celui attendu. Fermez-le dans Word."
+                )
+        return target
 
     def _can_leave_native_word(self) -> bool:
-        reason = self.word_close_blocker()
-        if reason is None:
-            return True
-        status(self.message, reason, "error")
+        try:
+            if self._word_exit_target() is None:
+                return True
+            self._word_feedback("Word est encore ouvert sur le DAL courant.", "error")
+        except (OSError, ValueError) as error:
+            self._word_feedback(str(error), "error")
         return False
+
+    def _word_feedback(self, message: str, state: str = "") -> None:
+        status(self.finish_feedback, message, state)
+        status(self.message, message, state)
+
+    def save_word_before(
+        self, continuation: Callable[[], None], blocked: Callable[[str], None] | None = None
+    ) -> None:
+        def report(reason: str) -> None:
+            self._word_feedback(reason, "error")
+            if blocked is not None:
+                blocked(reason)
+
+        try:
+            target = self._word_exit_target()
+        except (OSError, ValueError) as error:
+            report(str(error))
+            return
+        if target is None:
+            continuation()
+        else:
+            self._start_word_exit(target, continuation, report)
+
+    def _start_word_exit(
+        self,
+        target: DetachedWord,
+        continuation: Callable[[], None],
+        blocked: Callable[[str], None],
+    ) -> None:
+        job = WordExitJob(target, self)
+        self.word_job = job
+        self.word_callbacks = (continuation, blocked)
+        self.document.set_save_in_progress(True)
+        self.finish_button.setEnabled(False)
+        self._word_feedback("Enregistrement et fermeture du DAL dans Word…")
+        job.finished.connect(self._word_exit_finished)
+        job.start()
+
+        def explain_wait() -> None:
+            if self.word_job is job:
+                self._word_feedback(
+                    "Word n’a pas encore répondu. Vérifiez s’il affiche une boîte de dialogue."
+                )
+
+        QTimer.singleShot(12000, self, explain_wait)
+
+    @Slot()
+    def _word_exit_finished(self) -> None:
+        self._confirm_word_exit(remaining_checks=8)
+
+    def _confirm_word_exit(self, remaining_checks: int) -> None:
+        job, callbacks = self.word_job, self.word_callbacks
+        if job is None or callbacks is None:
+            return
+        continuation, blocked = callbacks
+        self.document.set_save_in_progress(False)
+        confirmed = False
+        if job.result.closed:
+            try:
+                confirmed = self.document.confirm_saved_close(job.target)
+            except OSError as error:
+                record_handled_exception(error, "word_close")
+            if not confirmed and remaining_checks > 0:
+                # The Word automation model may acknowledge the document close
+                # just before Win32 destroys/releases its native frame.
+                self.document.set_save_in_progress(True)
+                QTimer.singleShot(250, self, partial(self._confirm_word_exit, remaining_checks - 1))
+                return
+
+        self.word_job = None
+        self.word_callbacks = None
+        job.deleteLater()
+        if self.current_id is not None:
+            self._update_actions(self.campaigns.get_item(self.current_id).status)
+        if not job.result.closed:
+            blocked(job.result.message)
+        elif not confirmed:
+            blocked("Le DAL a été enregistré, mais sa fenêtre Word ne s’est pas libérée.")
+        else:
+            self._native_released()
+            self._word_feedback("")
+            continuation()
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
         if (
@@ -426,6 +510,12 @@ class Workspace(QMainWindow):
                 )
 
     def open_item(self, item_id: UUID) -> None:
+        if self.current_id is not None and item_id != self.current_id:
+            self.save_word_before(partial(self._open_item, item_id))
+        else:
+            self._open_item(item_id)
+
+    def _open_item(self, item_id: UUID) -> None:
         if not self._can_leave_native_word():
             return
         status(self.message, "")
@@ -453,6 +543,7 @@ class Workspace(QMainWindow):
         try:
             item = self.campaigns.refresh_file(item_id)
         except (MissingDocumentError, ValueError) as error:
+            record_handled_exception(error, "workspace_navigation")
             status(self.message, str(error), "error")
             return
         if item.revision.revision_id != previous_revision:
@@ -461,7 +552,7 @@ class Workspace(QMainWindow):
                 "Une nouvelle révision du document a été détectée ; vérifiez de nouveau le DAL.",
                 "error",
             )
-        self._finish_notice("")
+        self._word_feedback("")
         self.current_id = item_id
         self.current_campaign = item.campaign_id
         self.current_selection = DocumentSelection(
@@ -499,21 +590,7 @@ class Workspace(QMainWindow):
         self.document.start(path)
 
     def return_to_campaign(self) -> None:
-        detached = self.document.attached()
-        if detached and not self.document.detach():
-            status(
-                self.message,
-                "Word n’a pas pu être détaché. Enregistrez et fermez Word avant de revenir.",
-                "error",
-            )
-            return
-        self.show_home()
-        if detached and self.stack.currentIndex() == 0:
-            status(
-                self.home.message,
-                "Word a été détaché. Enregistrez vos modifications dans Word.",
-                "success",
-            )
+        self.save_word_before(self.show_home)
 
     def show_home(self) -> None:
         if not self._can_leave_native_word():
@@ -522,7 +599,7 @@ class Workspace(QMainWindow):
             self.findings_dock.hide()
         for source in self.sources.values():
             source.clear_item()
-        self._finish_notice("")
+        self._word_feedback("")
         self.current_id = None
         self.current_campaign = None
         self.current_selection = None
@@ -556,62 +633,43 @@ class Workspace(QMainWindow):
         else:
             status(self.message, "Tous les DAL de la campagne sont terminés.", "success")
 
-    def _finish_notice(self, message: str, *, offer_detach: bool = False) -> None:
-        status(self.finish_feedback, message, "error" if message else "")
-        self.detach_before_finish.setVisible(offer_detach)
-
-    def _detach_word_to_finish(self) -> None:
-        if self.document.attached() and not self.document.detach():
-            self._finish_notice(
-                "Détachement impossible. Dans Word, enregistrez (Ctrl+S) et fermez "
-                "le document (Ctrl+W), puis réessayez.",
-                offer_detach=True,
-            )
-            return
-        self._finish_notice(
-            "Dans Word, enregistrez le DAL (Ctrl+S) et fermez-le (Ctrl+W), "
-            "puis cliquez sur « Terminer et suivant »."
-        )
-
     def finish_and_next(self) -> None:
+        if self.current_id is not None:
+            self.save_word_before(self._finish_saved_item)
+
+    def _finish_saved_item(self) -> None:
         if self.current_id is None:
             return
-        if self.document.attached():
-            self._finish_notice(
-                "Le DAL est encore ouvert dans Word. Enregistrez (Ctrl+S), fermez le document "
-                "(Ctrl+W), puis cliquez à nouveau sur « Terminer et suivant ».",
-                offer_detach=True,
-            )
-            return
-        if self.document.busy():
-            self._finish_notice(
-                "Word est en cours d’ouverture. Attendez l’affichage du DAL, puis réessayez."
-            )
-            return
-        visible_word = self.document.visible_word_open()
-        if visible_word is not False:
-            self._finish_notice(
-                "Word est encore ouvert. Enregistrez et fermez les documents ouverts dans Word "
-                "avant de passer au DAL suivant."
-                if visible_word
-                else "Impossible de vérifier que Word est fermé. Fermez Word, puis réessayez."
+        has_next = any(
+            row.item_id != self.current_id and row.status is not ReviewStatus.DONE
+            for row in self._items()
+        )
+        if has_next and self.document.visible_word_open() is not False:
+            self._word_feedback(
+                "Fermez les autres documents Word avant de passer au DAL suivant. "
+                "Ils n’ont pas été modifiés.",
+                "error",
             )
             return
         if not self._refresh_current_revision():
-            self._finish_notice(
-                "Impossible de relire le DAL enregistré. La relecture reste ouverte."
+            self._word_feedback(
+                "Impossible de relire le DAL enregistré. La relecture reste ouverte.", "error"
             )
             return
-        self._finish_notice("")
+        self._word_feedback("")
         item = self.campaigns.set_status(self.current_id, True)
         self._update_actions(item.status)
         self.open_next_todo()
         self.home.refresh_table()
 
     def reopen_current(self) -> None:
-        if self.current_id is not None and self._can_leave_native_word():
+        if self.current_id is not None:
+            self.save_word_before(self._reopen_saved_item)
+
+    def _reopen_saved_item(self) -> None:
+        if self.current_id is not None:
             self.campaigns.set_status(self.current_id, False)
-            self.open_item(self.current_id)
+            self._open_item(self.current_id)
             self.home.refresh_table()
 
     def _update_actions(self, state: ReviewStatus | None = None) -> None:
@@ -631,7 +689,9 @@ class Workspace(QMainWindow):
             self.toolbar.title.setText("Relecture")
             self.toolbar.set_badge("")
         self.next_open_button.setEnabled(active)
-        self.finish_button.setEnabled(active and state is not ReviewStatus.DONE)
+        self.finish_button.setEnabled(
+            active and state is not ReviewStatus.DONE and self.word_job is None
+        )
         self.reopen_button.setEnabled(active and state is ReviewStatus.DONE)
         self.export_campaign_button.setEnabled(self.current_campaign is not None)
         self.findings_action.setEnabled(active and self.findings_dock is not None)
@@ -748,6 +808,8 @@ class Workspace(QMainWindow):
             )
 
     def _detach_word_for_minimize(self) -> bool:
+        if self.word_job is not None:
+            return False
         if self.document.detach(for_minimize=True):
             LOG.info("word_detached_for_minimize")
             return True
@@ -782,14 +844,28 @@ class Workspace(QMainWindow):
         super().changeEvent(event)
 
     def closeEvent(self, event: QCloseEvent) -> None:
-        if not self._can_leave_native_word():
+        try:
+            target = self._word_exit_target()
+        except (OSError, ValueError) as error:
+            self._word_feedback(str(error), "error")
             event.ignore()
+            return
+        if target is not None:
+            event.ignore()
+            self._start_word_exit(
+                target,
+                self._close_after_word,
+                partial(self._word_feedback, state="error"),
+            )
             return
         if not self.preferences.sync():
             status(self.message, "Impossible d’enregistrer les préférences d’affichage.", "error")
         super().closeEvent(event)
         if event.isAccepted():
             LOG.info("window_close_accepted word=%s", self._logged_word_state())
+
+    def _close_after_word(self) -> None:
+        self.close()
 
 
 def _install_windows_minimize_hook(workspace: Workspace) -> object | None:
