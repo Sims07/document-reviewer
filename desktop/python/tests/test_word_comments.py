@@ -14,7 +14,7 @@ from document_reviewer.review_findings.adapters.word_comments import (
     read_word_comments,
 )
 from document_reviewer.review_findings.application import ReviewFindings
-from document_reviewer.review_findings.domain import FindingOrigin, FindingPriority
+from document_reviewer.review_findings.domain import FindingOrigin, FindingPriority, ReviewFinding
 from document_reviewer.review_workspace.api import DocumentRevisionId
 
 NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -81,10 +81,8 @@ def test_word_comments_projection_tracks_edits_and_deletions(tmp_path: Path) -> 
     workbook = load_workbook(target, read_only=True)
     try:
         assert workbook["Detail"].max_row == 3
-        assert {workbook["Detail"].cell(row=i, column=10).value for i in (2, 3)} == {
-            "Remarque locale",
-            "Nouveau texte",
-        }
+        texts = {workbook["Detail"].cell(row=i, column=10).value for i in (2, 3)}
+        assert texts == {"Remarque locale", "Nouveau texte"}
     finally:
         workbook.close()
     write_copy(path, None)
@@ -95,5 +93,34 @@ def test_word_comments_projection_tracks_edits_and_deletions(tmp_path: Path) -> 
 def test_corrupt_word_copy_does_not_export_empty_report(tmp_path: Path) -> None:
     path = tmp_path / "copy.docx"
     path.write_bytes(b"not a zip")
+    campaign = CampaignId(uuid4())
+    dal = DalId(uuid4())
+    revision = DocumentRevisionId(uuid4())
     with pytest.raises(WordCommentsError):
-        read_word_comments(path, CampaignId(uuid4()), DalId(uuid4()), DocumentRevisionId(uuid4()))
+        read_word_comments(path, campaign, dal, revision)
+
+
+def test_campaign_export_preflight_prevents_partial_report(tmp_path: Path) -> None:
+    campaign = CampaignId(uuid4())
+    first, second = DalId(uuid4()), DalId(uuid4())
+    revision = DocumentRevisionId(uuid4())
+    valid = tmp_path / "valid.docx"
+    broken = tmp_path / "broken.docx"
+    write_copy(valid, "Commentaire")
+    broken.write_bytes(b"invalid")
+    store = SQLiteFindingStore(tmp_path / "review.db")
+
+    def read_comments(c: CampaignId, d: DalId) -> list[ReviewFinding]:
+        path = valid if d == first else broken
+        return read_word_comments(path, c, d, revision)
+
+    service = ReviewFindings(store, store, lambda: datetime.now(UTC), read_comments)
+    destination = tmp_path / "exports"
+    with pytest.raises(WordCommentsError):
+        service.export_campaign(
+            campaign_id=campaign,
+            dal_sources=[(first, "DAL1.docx"), (second, "DAL2.docx")],
+            destination_directory=destination,
+            writer=OpenpyxlReadingSheetWriter(),
+        )
+    assert not list(destination.glob("*.xlsx"))
