@@ -133,7 +133,37 @@ QLabel[reviewFeedback="true"][state="success"] { color: #125b40; background: #e0
 """
 
 
+# Embedded so an older Windows updater can install the archive unchanged.
+_APP_ICON_SVG = b"""
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#2459a6"/>
+  <path d="M19 11h20l10 10v27a5 5 0 0 1-5 5H19a5 5 0 0 1-5-5V16a5 5 0 0 1 5-5Z" fill="#fff"/>
+  <path d="M39 11v9a2 2 0 0 0 2 2h8Z" fill="#b9d1f6"/>
+  <path d="M22 27h16M22 35h9M22 43h5" fill="none"
+    stroke="#2459a6" stroke-width="3.5" stroke-linecap="round"/>
+  <circle cx="45" cy="45" r="13" fill="#146040" stroke="#2459a6" stroke-width="2"/>
+  <path d="m39.5 45 4 4 7-8" fill="none"
+    stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
+"""
+
+
+def application_icon() -> QIcon:
+    renderer = QSvgRenderer(QByteArray(_APP_ICON_SVG))
+    icon = QIcon()
+    if not renderer.isValid():
+        return icon
+    for size in (16, 20, 24, 32, 40, 48, 64, 128, 256):
+        pixmap = QPixmap(size, size)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        with QPainter(pixmap) as painter:
+            renderer.render(painter)
+        icon.addPixmap(pixmap)
+    return icon
+
+
 def install(app: QApplication) -> None:
+    app.setWindowIcon(application_icon())
     app.styleHints().setColorScheme(Qt.ColorScheme.Light)
     app.setStyle("Fusion")
     app.setStyleSheet(_STYLE)

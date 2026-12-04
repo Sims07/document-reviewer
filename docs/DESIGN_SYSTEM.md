@@ -4,6 +4,11 @@
 
 Le module `design_system.py` installe le thème clair Fusion et les styles partagés (boutons, champs, statuts textuels, tableaux, progression et séparateurs). Les dialogues de fichiers sont natifs. Les panneaux composent ces primitives et les vues Qt PDF/WebEngine. Le clavier permet de saisir les URL, ouvrir un document, choisir une page, sélectionner le texte et ajuster les séparateurs. L’état d’ouverture de fichier est visible et bloque un second chargement. L’étoile et le menu « ⋯ » donnent accès à l’association, au remplacement, au retour et à la suppression. Le statut textuel reste visible et distingue une autre page consultée d’un échec de restauration. Les composants sont validés par pytest-qt et la recette Windows. Le contrat web ci-dessous est conservé pour le prototype.
 
+L’icône du client Windows illustre un document et sa validation. Le maître vectoriel
+est intégré dans [design_system.py](../desktop/python/document_reviewer/design_system.py)
+afin de rester compatible avec les installateurs existants. L’icône doit rester lisible
+à 16 px et ne redéfinit pas les icônes de commande.
+
 ### Tableau de bord des campagnes
 
 Le tableau de bord sépare le choix de la campagne, les compteurs d’avancement et la liste filtrable. Les compteurs « À traiter », « En cours » et « Terminé » et la barre d’avancement portent sur la campagne entière, même si la liste est filtrée. Le texte d’état vide précise si la campagne ne contient aucun DAL ou si la recherche n’a aucun résultat.

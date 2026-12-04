@@ -893,3 +893,18 @@ def test_review_source_keeps_address_discreet_and_keyboard_accessible(workspace)
     bar.set_compact(True)
     assert address_button.isHidden()
     assert any(action.text() == "Afficher ou modifier l’adresse" for action in bar.menu.actions())
+
+
+def test_app_icon_is_visible_at_taskbar_sizes_even_after_minimization(workspace, qtbot):
+    workspace.show()
+    icon = workspace.windowIcon()
+    for size in (16, 24, 32, 48):
+        image = icon.pixmap(size, size).toImage()
+        assert not image.isNull()
+        assert (image.width(), image.height()) == (size, size)
+        assert image.pixelColor(size // 2, size // 2).alpha() == 255
+        assert image.pixelColor(0, 0).alpha() < 255
+    workspace.showMinimized()
+    qtbot.waitUntil(workspace.isMinimized)
+    assert workspace.windowIcon().cacheKey() == icon.cacheKey()
+    workspace.showNormal()

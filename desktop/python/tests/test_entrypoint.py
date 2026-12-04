@@ -2,7 +2,9 @@ import os
 import subprocess
 import sys
 
-from document_reviewer.__main__ import main
+import pytest
+
+from document_reviewer.__main__ import APP_USER_MODEL_ID, main
 
 
 def test_diagnostic_entrypoint_does_not_open_the_workspace(monkeypatch, capsys) -> None:
@@ -37,3 +39,21 @@ def test_smoke_closes_its_temporary_database_without_touching_the_profile(tmp_pa
     )
     assert not list(temporary.rglob("reviews.sqlite3*"))
     assert not profile.exists()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows taskbar identity")
+def test_windows_shell_reports_document_reviewer_as_a_distinct_app() -> None:
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from ctypes import byref, c_wchar_p, windll; "
+            "from document_reviewer.__main__ import identify_windows_app; "
+            "identify_windows_app(); ident = c_wchar_p(); "
+            "assert windll.shell32.GetCurrentProcessExplicitAppUserModelID(byref(ident)) == 0; "
+            f"assert ident.value == {APP_USER_MODEL_ID!r}; "
+            "windll.ole32.CoTaskMemFree(ident)",
+        ],
+        check=True,
+        timeout=30,
+    )
