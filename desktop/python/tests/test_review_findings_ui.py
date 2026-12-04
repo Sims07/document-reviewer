@@ -3,13 +3,15 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
-from PySide6.QtCore import QObject
+from PySide6.QtCore import QObject, Qt
 from PySide6.QtGui import QTextCursor
-from PySide6.QtWidgets import QDialog, QFileDialog, QInputDialog, QMessageBox
+from PySide6.QtWidgets import QDialog, QFileDialog, QInputDialog, QLineEdit, QMessageBox
 
+from document_reviewer.design_system import install
 from document_reviewer.review_campaign.api import CampaignId, DalId
 from document_reviewer.review_findings.adapters.excel_exporter import OpenpyxlReadingSheetWriter
 from document_reviewer.review_findings.adapters.sqlite_store import SQLiteFindingStore
+from document_reviewer.review_findings.adapters.word_comments import read_word_comments
 from document_reviewer.review_findings.api import PersistenceError
 from document_reviewer.review_findings.application import ReviewFindings
 from document_reviewer.review_findings.domain import (
@@ -21,6 +23,7 @@ from document_reviewer.review_findings.ui import FindingEditorDialog, ReviewFind
 from document_reviewer.review_workspace.api import DocumentLocation, DocumentRevisionId, Pagination
 from document_reviewer.review_workspace.document_ui import _revision_id
 from document_reviewer.shell import Workspace
+from tests.test_word_comments import write_copy
 
 REVISION = DocumentRevisionId(UUID("10000000-0000-4000-8000-000000000001"))
 CAMPAIGN = CampaignId(UUID("20000000-0000-4000-8000-000000000001"))
@@ -43,7 +46,7 @@ def findings_workspace(qtbot, tmp_path: Path):
 
 
 @pytest.fixture
-def passive_reader():
+def passive_reader(qapp):
     from shiboken6 import delete
 
     from document_reviewer.review_workspace.docx_ui import DocxPreview
@@ -158,13 +161,17 @@ def test_panel_search_priority_filter_and_profile_are_local(qtbot, tmp_path: Pat
         source_path=lambda: tmp_path / "synthetic-BO-V2.docx",
     )
     qtbot.addWidget(panel)
-    assert panel.heading.text() == "Remarques (2)"
-    assert panel.table.rowCount() == 2
+    assert panel.heading.text() == "2 au total"
+    assert panel.list.count() == 2
     panel.search.setText("propriétaire")
-    assert panel.table.rowCount() == 1
+    assert panel.list.count() == 1
+    assert panel.heading.text() == "1 / 2"
+    panel.search.setText("sans résultat")
+    assert panel.list.count() == 0
+    assert "ne correspond" in panel.empty.text()
     panel.search.clear()
     panel.priority_filter.setCurrentIndex(panel.priority_filter.findData(FindingPriority.P1))
-    assert panel.table.rowCount() == 1
+    assert panel.list.count() == 1
     service.set_reviewer_profile("Profil modifié")
     assert service.get_reviewer_profile() == "Profil modifié"
     assert store.list_for_dal(CAMPAIGN, DAL)[0].reviewer.name == "Profil initial"
@@ -203,9 +210,9 @@ def test_stale_anchor_requires_explicit_reassociation(qtbot, tmp_path: Path, mon
         source_path=lambda: tmp_path / "synthetic.docx",
     )
     qtbot.addWidget(panel)
-    panel.table.selectRow(0)
+    panel.list.setCurrentRow(0)
     panel.refresh_action_state()
-    assert "à vérifier" in panel.table.item(0, 0).text()
+    assert "à vérifier" in panel.list.item(0).data(Qt.ItemDataRole.AccessibleTextRole)
     assert not panel.navigate_button.isEnabled()
     assert panel.reassociate_button.isEnabled()
     panel.export_fdl()
@@ -254,13 +261,13 @@ def test_add_edit_and_confirmed_delete_actions(qtbot, tmp_path: Path, monkeypatc
     assert created.text == "Nouvelle remarque"
     assert created.priority == FindingPriority.P1
     assert created.jira_reference == "ARC-12"
-    panel.table.selectRow(0)
+    panel.list.setCurrentRow(0)
     panel.edit_finding()
     updated = store.get(created.id)
     assert updated is not None
     assert updated.text == "Remarque modifiée"
     assert updated.reviewer.name == "Relectrice historique"
-    panel.table.selectRow(0)
+    panel.list.setCurrentRow(0)
     monkeypatch.setattr(
         QMessageBox,
         "question",
@@ -306,8 +313,29 @@ def test_profile_and_single_dal_export_actions(qtbot, tmp_path: Path, monkeypatc
         "getSaveFileName",
         lambda *_args, **_kwargs: (str(destination), "Classeur Excel (*.xlsx)"),
     )
-    panel.export_fdl()
+
+    def set_export_options(dialog):
+        inputs = dialog.findChildren(QLineEdit)
+        assert inputs[0].placeholderText() == "BO"
+        assert inputs[1].placeholderText() == "2"
+        inputs[0].setText("FO")
+        inputs[1].setText("V7")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(QDialog, "exec", set_export_options)
+    panel.export_options.trigger()
+    assert panel.bo_fo_override == "FO"
+    assert panel.version_override == "V7"
+    panel.export_button.trigger()
     assert destination.exists()
+    from openpyxl import load_workbook
+
+    workbook = load_workbook(destination)
+    try:
+        assert workbook["Detail"]["F2"].value == "FO"
+        assert workbook["Detail"]["G2"].value == "V7"
+    finally:
+        workbook.close()
     assert "générée" in panel.status.text()
 
 
@@ -373,3 +401,87 @@ def test_passive_reader_bounds_restored_position(passive_reader) -> None:
     assert scroll.value() == 30
     reader.restore_reading_position("text", 9_999_999_999)
     assert scroll.value() == scroll.maximum()
+
+
+def test_narrow_remark_keeps_full_text_and_refreshes_word_comment(
+    qtbot, qapp, tmp_path: Path, monkeypatch
+) -> None:
+    install(qapp)
+    source = tmp_path / "synthetic-BO-V2.docx"
+    first = (
+        "Vérifier la répartition des responsabilités entre les composants, "
+        "et préciser ce qui se passe en cas de reprise différée. "
+        "Un exemple synthétique donnerait un repère."
+    )
+    write_copy(source, f"#1 {first}")
+    store = SQLiteFindingStore(tmp_path / "findings.sqlite3")
+    service = ReviewFindings(
+        store,
+        store,
+        lambda: datetime(2026, 12, 2, tzinfo=UTC),
+        lambda campaign, dal: read_word_comments(source, campaign, dal, REVISION),
+    )
+    panel = ReviewFindingsPanel(
+        service,
+        OpenpyxlReadingSheetWriter(),
+        campaign_id=CAMPAIGN,
+        dal_id=DAL,
+        revision=lambda: REVISION,
+        selected_anchor=lambda: None,
+        navigate=None,
+        source_path=lambda: source,
+    )
+    qtbot.addWidget(panel)
+    panel.resize(420, 580)
+    panel.show()
+    qtbot.waitUntil(lambda: panel.list.viewport().width() > 350)
+    item = panel.list.item(0)
+    assert item is not None
+    assert item.text() == first
+    assert "Priorité P1 · Word" in item.data(Qt.ItemDataRole.AccessibleTextRole)
+    wide_height = panel.list.visualItemRect(item).height()
+    service.create(
+        campaign_id=CAMPAIGN,
+        dal_id=DAL,
+        revision_id=REVISION,
+        text="Une remarque locale après le commentaire Word",
+        reviewer_name="Relecteur fictif",
+    )
+    panel.refresh()
+    item = next(
+        panel.list.item(i) for i in range(panel.list.count()) if panel.list.item(i).text() == first
+    )
+    position = panel.list.row(item)
+    assert position == 0
+    panel.resize(245, 580)
+    qtbot.waitUntil(lambda: panel.list.visualItemRect(item).height() > wide_height)
+    qtbot.waitUntil(
+        lambda: panel.list.visualItemRect(panel.list.item(1)).top()
+        > panel.list.visualItemRect(item).bottom()
+    )
+    assert panel.list.horizontalScrollBar().maximum() == 0
+    assert not panel.selection_toolbar.isVisible()
+
+    panel.list.setCurrentRow(0)
+    assert panel.selection_toolbar.isVisible()
+    assert panel.details_button.isEnabled()
+    assert not panel.edit_button.isVisible()
+    assert not panel.delete_button.isEnabled()
+
+    def inspect(dialog):
+        assert dialog.windowTitle() == "Détail de la remarque"
+        from PySide6.QtWidgets import QTextEdit
+
+        assert dialog.findChild(QTextEdit).toPlainText() == first
+        return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(QDialog, "exec", inspect)
+    qtbot.keyClick(panel.list, Qt.Key.Key_Return)
+
+    write_copy(source, "#2 Commentaire corrigé dans Word")
+    panel.refresh_button.trigger()
+    updated = panel.list.currentItem()
+    assert updated is not None and updated.isSelected()
+    assert updated.text() == "Commentaire corrigé dans Word"
+    assert "Commentaires Word actualisés (1)" in panel.status.text()
+    assert not panel.edit_button.isEnabled()

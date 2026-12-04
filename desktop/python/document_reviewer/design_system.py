@@ -20,9 +20,12 @@ from PySide6.QtGui import (
     QIcon,
     QKeyEvent,
     QPainter,
+    QPalette,
     QPen,
     QPixmap,
     QResizeEvent,
+    QTextLayout,
+    QTextOption,
 )
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
@@ -32,6 +35,8 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QLayout,
+    QListWidget,
+    QListWidgetItem,
     QMenu,
     QPushButton,
     QSizePolicy,
@@ -103,6 +108,12 @@ QTableWidget[dashboardTable="true"]::item { padding: 6px 8px; }
 QTableWidget[dashboardTable="true"] QHeaderView::section {
     background: #eaf0f8; padding: 8px; border-bottom: 1px solid #d5deea;
 }
+QListWidget[readingList="true"] {
+    background: white; border: 1px solid #d5deea; border-radius: 8px;
+    alternate-background-color: #f5f8fc; selection-background-color: #dceaff;
+    selection-color: #14213a;
+}
+QListWidget[readingList="true"]:focus { border-color: #184aa1; }
 QProgressBar[dashboardProgress="true"] {
     background: #e5ecf6; border: 0; border-radius: 4px; min-height: 7px; max-height: 7px;
 }
@@ -327,6 +338,103 @@ class _StatusCellDelegate(QStyledItemDelegate):
         painter.restore()
 
 
+_READING_META = Qt.ItemDataRole.UserRole.value + 1
+_READING_STATE = Qt.ItemDataRole.UserRole.value + 2
+
+
+class _ReadingItemDelegate(QStyledItemDelegate):
+    """Plain-text rows with semantic metadata and native selection/focus."""
+
+    @staticmethod
+    def _meta_font(font: QFont) -> QFont:
+        meta_font = QFont(font)
+        meta_font.setPointSizeF(max(8.0, font.pointSizeF() - 0.5))
+        meta_font.setWeight(QFont.Weight.DemiBold)
+        return meta_font
+
+    @staticmethod
+    def _layout(text: str, font: QFont, width: float) -> tuple[QTextLayout, float]:
+        layout = QTextLayout(text.replace("\n", "\u2028"), font)
+        option = QTextOption()
+        option.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+        layout.setTextOption(option)
+        layout.beginLayout()
+        height = 0.0
+        while (line := layout.createLine()).isValid():
+            line.setLineWidth(max(1, width))
+            line.setPosition(QPointF(0, height))
+            height += line.height()
+        layout.endLayout()
+        return layout, height
+
+    def sizeHint(
+        self, option: QStyleOptionViewItem, index: QModelIndex | QPersistentModelIndex
+    ) -> QSize:
+        view = self.parent()
+        if not isinstance(view, QListWidget):
+            return super().sizeHint(option, index)
+        width = max(80, view.viewport().width() - 24)
+        meta = str(index.data(_READING_META) or "")
+        body = str(index.data() or "")
+        _, body_height = self._layout(body, option.font, width)
+        _, meta_height = self._layout(meta, self._meta_font(option.font), width)
+        return QSize(width, int(body_height + meta_height + 27))
+
+    def paint(
+        self,
+        painter: QPainter,
+        option: QStyleOptionViewItem,
+        index: QModelIndex | QPersistentModelIndex,
+    ) -> None:
+        cell = QStyleOptionViewItem(option)
+        self.initStyleOption(cell, index)
+        body, cell.text = cell.text, ""
+        style = cell.widget.style() if cell.widget is not None else QApplication.style()
+        style.drawControl(QStyle.ControlElement.CE_ItemViewItem, cell, painter, cell.widget)
+        painter.save()
+        painter.setClipRect(cell.rect)
+        area = QRectF(cell.rect).adjusted(12, 10, -12, -10)
+        state = VisualState(index.data(_READING_STATE) or VisualState.PENDING)
+        metadata = str(index.data(_READING_META) or "")
+        meta_layout, meta_height = self._layout(metadata, self._meta_font(cell.font), area.width())
+        painter.setPen(QColor(_STATE_COLORS[state][0]))
+        meta_layout.draw(painter, area.topLeft())
+        body_layout, _ = self._layout(body, cell.font, area.width())
+        painter.setPen(cell.palette.color(QPalette.ColorRole.Text))
+        body_layout.draw(painter, area.topLeft() + QPointF(0, meta_height + 5))
+        painter.restore()
+
+
+class ReadingList(QListWidget):
+    """Text-first, resizable and keyboard-accessible reading list."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setProperty("readingList", True)
+        self.setAlternatingRowColors(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setResizeMode(QListWidget.ResizeMode.Adjust)
+        self.setItemDelegate(_ReadingItemDelegate(self))
+        self.setVerticalScrollMode(QListWidget.ScrollMode.ScrollPerPixel)
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        if event.size().width() != event.oldSize().width():
+            # Native QListView does not invalidate cached row positions on a
+            # horizontal resize when only its delegate knows the new height.
+            self.scheduleDelayedItemsLayout()
+
+    def append_reading(
+        self, body: str, metadata: str, state: VisualState = VisualState.PENDING
+    ) -> QListWidgetItem:
+        item = QListWidgetItem(body)
+        item.setData(_READING_META, metadata)
+        item.setData(_READING_STATE, state.value)
+        item.setData(Qt.ItemDataRole.AccessibleTextRole, f"{metadata} : {body}")
+        self.addItem(item)
+        return item
+
+
 class DocumentTable(QTableWidget):
     """Keep the document name readable before exposing secondary columns."""
 
@@ -415,6 +523,8 @@ class ToolbarGlyph(StrEnum):
     BOOKMARK = "bookmark"
     NOTES = "notes"
     DONE = "done"
+    ADD = "add"
+    EXPORT = "export"
 
 
 _GLYPH_PATHS = {
@@ -430,6 +540,8 @@ _GLYPH_PATHS = {
     ToolbarGlyph.BOOKMARK: "M4 2h8v12l-4-3-4 3z",
     ToolbarGlyph.NOTES: "M2 3h12v8H7l-4 3v-3H2z M5 6h6 M5 8h4",
     ToolbarGlyph.DONE: "m3 8 3 3 7-7",
+    ToolbarGlyph.ADD: "M8 3v10 M3 8h10",
+    ToolbarGlyph.EXPORT: "M8 2v9 m-3-3 3 3 3-3 M3 12v2h10v-2",
 }
 
 
@@ -478,10 +590,16 @@ class CompactToolbar(QWidget):
     """Single-line toolbar with the same actions available in a keyboard-accessible menu."""
 
     def __init__(
-        self, title: str, actions_label: str = "Autres actions", *, review: bool = False
+        self,
+        title: str,
+        actions_label: str = "Autres actions",
+        *,
+        review: bool = False,
+        hide_empty_menu: bool = False,
     ) -> None:
         super().__init__()
         self.review = review
+        self.hide_empty_menu = hide_empty_menu
         self.setProperty("reviewToolbar", review)
         self.title = heading(title)
         self.title.setTextFormat(Qt.TextFormat.PlainText)
@@ -531,6 +649,7 @@ class CompactToolbar(QWidget):
         follow_label: bool = False,
         glyph: ToolbarGlyph | None = None,
         emphasis: bool = False,
+        tooltip: str | None = None,
     ) -> QAction:
         action = QAction(label, self)
         action.triggered.connect(lambda: callback())
@@ -556,13 +675,15 @@ class CompactToolbar(QWidget):
 
             def update_button() -> None:
                 button.setText(action.text() if follow_label else symbol)
-                button.setToolTip(action.text())
+                button.setToolTip(tooltip or action.text())
                 button.setAccessibleName(action.text())
 
             action.changed.connect(update_button)
             update_button()
         else:
             self._secondary.append(action)
+        if self.hide_empty_menu:
+            action.changed.connect(self._fit)
         self._fit()
         return action
 
@@ -600,6 +721,9 @@ class CompactToolbar(QWidget):
         available = self.width() - self.more.sizeHint().width() - reserve - self.row.spacing()
         self.menu.clear()
         for action, button in self._actions:
+            if not action.isVisible():
+                button.hide()
+                continue
             width = button.sizeHint().width() + self.row.spacing()
             inline = not self.compact and available >= width
             if inline:
@@ -610,4 +734,7 @@ class CompactToolbar(QWidget):
             if not inline:
                 self.menu.addAction(action)
         for action in self._secondary:
-            self.menu.addAction(action)
+            if action.isVisible():
+                self.menu.addAction(action)
+        if self.hide_empty_menu:
+            self.more.setVisible(not self.menu.isEmpty())
