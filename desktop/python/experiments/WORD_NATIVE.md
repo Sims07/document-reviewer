@@ -22,7 +22,10 @@ restent soumis au Design System partagé.
    si une boîte de dialogue apparaît, la traiter normalement sans modifier
    les politiques du poste. Si le DOCX est associé à un autre programme,
    le test ne peut pas capturer Word.
-4. Vérifier visuellement que le ruban Word, le document et les commandes de
+4. Le contrôle de rattachement vérifie aussi la racine native Windows, avec
+   un délai borné de cinq secondes. Si la parenté n'est pas confirmée, le POC
+   affiche un avertissement, sans présumer du résultat visuel.
+   Vérifier visuellement que le ruban Word, le document et les commandes de
    révision sont dans le panneau. Sélectionner une phrase, Ctrl+Alt+M,
    saisir puis publier un commentaire fictif. Ctrl+S pour enregistrer.
 5. Cliquer sur Vérifier les commentaires enregistrés. Si le fichier est
