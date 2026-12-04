@@ -3,14 +3,16 @@ import os
 import sys
 from contextlib import ExitStack
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from PySide6 import __version__
 from PySide6.QtCore import QObject, Qt, QTimer
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox, QPushButton
 
 from .design_system import install
+from .diagnostics import export_diagnostics, local_diagnostics
 from .review_findings.adapters.sqlite_store import SQLiteFindingStore, default_database_path
 from .review_findings.application import ReviewFindings
 from .shell import Workspace
@@ -38,6 +40,10 @@ def main() -> int:
             if options.smoke
             else default_database_path()
         )
+        diagnostics_dir = database.parent / "diagnostics"
+        diagnostics_available = not options.smoke and cleanup.enter_context(
+            local_diagnostics(diagnostics_dir)
+        )
         store = SQLiteFindingStore(database)
         findings = ReviewFindings(store, store, lambda: datetime.now().astimezone())
         window = Workspace(profiles, database=database, findings=findings)
@@ -55,6 +61,10 @@ def main() -> int:
                 version=version,
             )
             window.statusBar().addPermanentWidget(panel)
+        if diagnostics_available:
+            button = QPushButton("Exporter les diagnostics…", window)
+            button.clicked.connect(partial(save_diagnostics, window, diagnostics_dir))
+            window.statusBar().addPermanentWidget(button)
         window.show()
         if options.smoke:
             QTimer.singleShot(0, window.close)
@@ -62,6 +72,22 @@ def main() -> int:
         del window
         del profiles
         return result
+
+
+def save_diagnostics(window: Workspace, directory: Path) -> None:
+    destination, _ = QFileDialog.getSaveFileName(
+        window, "Exporter les diagnostics locaux", "diagnostics.txt", "Texte (*.txt)"
+    )
+    if not destination:
+        return
+    try:
+        export_diagnostics(directory, Path(destination))
+    except (OSError, ValueError):
+        QMessageBox.warning(
+            window, "Diagnostics", "Export impossible. Choisissez un autre fichier."
+        )
+    else:
+        QMessageBox.information(window, "Diagnostics", "Diagnostics exportés localement.")
 
 
 if __name__ == "__main__":

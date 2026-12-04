@@ -32,6 +32,7 @@ ROOT_LAYERS = {
     "__init__",
     "review_layout",
     "workspace_preferences",
+    "diagnostics",
 }
 ROOT_DEPENDENCIES = {"review_layout": {"workspace_preferences"}, "workspace_preferences": set()}
 

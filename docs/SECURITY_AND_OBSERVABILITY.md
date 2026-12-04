@@ -44,3 +44,14 @@ Logs structurés avec intention lisible, identifiant de corrélation, étape, r�
 
 ## Extension IA (optionnelle)
 Port fournisseur ; implémentations locales/distantes interchangeables. Versionner prompts et contrats, valider sorties structurées, ne pas confondre HTTP 200 et résultat valide. Traiter documents et réponses comme données non fiables (injection de prompt) ; limiter outils et autorisations. Timeout, cancellation, budget, fallback explicite, résultats partiels et validation humaine pour décision à enjeu. Tests CI sur fixtures synthétiques et doubles déterministes, tests réels séparés et explicitement autorisés ; comparer qualité, latence, coût et configuration sans inventer les mesures.
+
+### Diagnostics desktop locaux
+
+Le journal rotatif (3 fichiers de 256 Kio au maximum environ) conserve les événements
+techniques autorisés : ouverture/fermeture de session, marqueur d’arrêt précédent
+suspect, exception Python sans contenu, sévérité JavaScript par page et terminaison
+WebEngine avec codes numériques. Les messages, URL, piles et contenus bruts ne sont
+pas enregistrés. Le marqueur d’arrêt est indicatif, pas une preuve de crash natif.
+L’export explicite via la barre d’état revalide les catégories autorisées et reste local.
+Le démarrage smoke n’écrit pas de diagnostics dans le profil réel. Aucun envoi réseau.
+Le journal ne remplace pas un dump natif ni une mesure mémoire du poste.
