@@ -30,7 +30,9 @@ def test_windows_vault_roundtrip_uses_local_persistence_and_handles_absence(monk
         winerror = 1168
 
     def write(entry: dict[str, object]) -> None:
-        stored[entry["TargetName"]] = entry
+        blob = entry["CredentialBlob"]
+        assert isinstance(blob, str)  # CredWrite b311 rejects bytes.
+        stored[entry["TargetName"]] = {**entry, "CredentialBlob": blob.encode("utf-16-le")}
         assert entry["Persist"] == 2
 
     def read(target: str, kind: int) -> object:
@@ -265,8 +267,8 @@ def test_real_windows_vault_roundtrip_uses_an_isolated_synthetic_entry(monkeypat
     monkeypatch.setattr(credential_store, "_TARGET", f"Document Reviewer / test / {uuid4()}")
     written = SourceLogin(
         LoginScope("https://login.example.invalid", "/wiki/login.action"),
-        "synthetic-user",
-        "synthetic-password",
+        "identifiant-synthétique",
+        "phrase-synthétique-🔑",
     )
     try:
         assert WindowsConfluenceCredentialStore().load() is None
