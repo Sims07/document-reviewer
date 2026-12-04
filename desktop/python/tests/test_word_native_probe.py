@@ -1,3 +1,7 @@
+import os
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -44,3 +48,22 @@ def test_absent_or_corrupt_document(tmp_path: Path) -> None:
     assert count_comments(sample) is None
     sample.write_text("invalid", encoding="utf-8")
     assert count_comments(sample) is None
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Native probe requires Windows")
+def test_standalone_probe_starts_without_installed_application(tmp_path: Path) -> None:
+    source = Path(__file__).resolve().parents[1] / "experiments" / "word_native.py"
+    script = tmp_path / source.name
+    shutil.copyfile(source, script)
+    env = os.environ.copy()
+    env.pop("PYTHONPATH", None)
+    result = subprocess.run(
+        [sys.executable, str(script), "--smoke"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
