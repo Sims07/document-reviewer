@@ -12,6 +12,7 @@ from ..review_workspace.api import DocumentRevisionId
 from .domain import (
     AnchorState,
     DocumentAnchor,
+    FindingOrigin,
     FindingPriority,
     PageProvenance,
     ReadingSheet,
@@ -41,10 +42,12 @@ class ReviewFindings:
         repository: FindingRepository,
         profile: ReviewerProfileStore,
         now: Callable[[], datetime],
+        word_comments: Callable[[CampaignId, DalId], list[ReviewFinding]] | None = None,
     ) -> None:
         self.repository = repository
         self.profile = profile
         self.now = now
+        self.word_comments = word_comments
 
     def create(
         self,
@@ -108,7 +111,21 @@ class ReviewFindings:
         self.repository.delete(campaign_id, dal_id, finding_id)
 
     def list_for_dal(self, campaign_id: CampaignId, dal_id: DalId) -> list[ReviewFinding]:
-        return self.repository.list_for_dal(campaign_id, dal_id)
+        manual = self.repository.list_for_dal(campaign_id, dal_id)
+        if self.word_comments is None:
+            return manual
+        word = self.word_comments(campaign_id, dal_id)
+        seen = {finding.id for finding in manual}
+        for finding in word:
+            if (
+                finding.origin is not FindingOrigin.WORD
+                or finding.campaign_id != campaign_id
+                or finding.dal_id != dal_id
+                or finding.id in seen
+            ):
+                raise ValueError("Projection de commentaires Word invalide.")
+            seen.add(finding.id)
+        return manual + word
 
     def set_reviewer_profile(self, name: str) -> None:
         Reviewer(name.strip())
@@ -166,19 +183,19 @@ class ReviewFindings:
         targets = campaign_export_targets(dal_sources, destination_directory)
         if not overwrite and any(path.exists() for path in targets):
             raise DestinationExistsError("At least one campaign FDL already exists")
+        # Read all inputs before creating any workbook; use one snapshot per DAL.
+        snapshots = [
+            self.list_for_dal(campaign_id, dal_id) for dal_id, _ in dal_sources
+        ]
         exports = []
-        for (dal_id, source_filename), target in zip(dal_sources, targets, strict=True):
-            path = self.export_dal(
-                campaign_id=campaign_id,
-                dal_id=dal_id,
-                source_filename=source_filename,
-                destination=target,
-                writer=writer,
-                overwrite=overwrite,
-            )
+        for (dal_id, source_filename), target, findings in zip(
+            dal_sources, targets, snapshots, strict=True
+        ):
+            sheet = build_reading_sheet(findings, source_filename=source_filename)
+            path = writer.write(sheet, target, overwrite=overwrite)
             exports.append(
                 ReadingSheetExport(
-                    str(path), campaign_id, dal_id, len(self.list_for_dal(campaign_id, dal_id))
+                    str(path), campaign_id, dal_id, len(findings)
                 )
             )
         return exports

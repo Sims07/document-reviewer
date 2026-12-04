@@ -25,6 +25,11 @@ class FindingPriority(StrEnum):
     P9 = "P9"
 
 
+class FindingOrigin(StrEnum):
+    MANUAL = "manual"
+    WORD = "word"
+
+
 class PageProvenance(StrEnum):
     WORD = "word"
     PDF = "pdf"
@@ -117,6 +122,7 @@ class ReviewFinding:
     jira_reference: str | None
     anchor: DocumentAnchor | None
     text: str
+    origin: FindingOrigin = FindingOrigin.MANUAL
 
     def __post_init__(self) -> None:
         if self.anchor is not None and self.anchor.revision_id != self.revision_id:
