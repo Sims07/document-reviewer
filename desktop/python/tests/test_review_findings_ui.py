@@ -326,7 +326,13 @@ def test_profile_and_single_dal_export_actions(qtbot, tmp_path: Path, monkeypatc
     panel.export_options.trigger()
     assert panel.bo_fo_override == "FO"
     assert panel.version_override == "V7"
-    panel.export_button.trigger()
+    panel.resize(245, 580)
+    panel.show()
+    assert panel.export_button.isVisible()
+    assert panel.export_button.text() == "Exporter la fiche Excel…"
+    assert panel.export_button.geometry().right() < panel.width()
+    assert panel.export_button.width() >= panel.export_button.sizeHint().width()
+    qtbot.mouseClick(panel.export_button, Qt.MouseButton.LeftButton)
     assert destination.exists()
     from openpyxl import load_workbook
 

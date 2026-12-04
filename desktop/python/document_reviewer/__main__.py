@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 
 from PySide6 import __version__
 from PySide6.QtCore import QObject, Qt, QTimer
-from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox, QPushButton
+from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QMessageBox, QPushButton
 
 from .design_system import install
 from .diagnostics import export_diagnostics, local_diagnostics
@@ -79,9 +79,7 @@ def main() -> int:
             )
             window.statusBar().addPermanentWidget(panel)
         if diagnostics_available:
-            button = QPushButton("Exporter les diagnostics…", window)
-            button.clicked.connect(partial(save_diagnostics, window, diagnostics_dir))
-            window.statusBar().addPermanentWidget(button)
+            add_diagnostics_help(window, diagnostics_dir)
         window.show()
         if options.smoke:
             QTimer.singleShot(0, window.close)
@@ -89,6 +87,16 @@ def main() -> int:
         del window
         del profiles
         return result
+
+
+def add_diagnostics_help(window: Workspace, directory: Path) -> None:
+    help_button = QPushButton("Aide", window)
+    help_button.setToolTip("Aide et dépannage de Document Reviewer")
+    menu = QMenu(help_button)
+    diagnostics = menu.addAction("Exporter les diagnostics techniques…")
+    diagnostics.triggered.connect(partial(save_diagnostics, window, directory))
+    help_button.setMenu(menu)
+    window.statusBar().addPermanentWidget(help_button)
 
 
 def save_diagnostics(window: Workspace, directory: Path) -> None:
