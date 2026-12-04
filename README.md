@@ -2,7 +2,7 @@
 
 Application Windows de gestion des campagnes de relecture de DAL avec Word Desktop, MegaOPEX et Confluence dans une même fenêtre. Le socle Python est distribué sous forme de ZIP versionné par le workflow « Python desktop ». Voir le [guide Windows](desktop/python/WINDOWS.md) pour l’installation, le lancement, le diagnostic, le stockage local et la recette SSO/Word.
 
-Le DOCX est rendu par défaut avec le même moteur `docx-preview` que la PWA, dans une vue WebEngine hors réseau. Depuis la racine, exécuter `npm ci` puis `npm exec -- vite build --config scripts/desktop-preview.config.mjs` avant les tests ou le packaging desktop. Aucun Node.js n’est nécessaire à l’exécution du ZIP.
+Le DAL original est ouvert dans Word Desktop, sans copie de relecture. Le moteur historique `docx-preview` reste construit pour les tests du lecteur passif. Depuis la racine, exécuter `npm ci` puis `npm exec -- vite build --config scripts/desktop-preview.config.mjs` avant les tests ou le packaging desktop. Aucun Node.js n’est nécessaire à l’exécution du ZIP.
 
 Depuis `desktop/python`, les commandes de développement sont `python -m pip install --require-hashes -r requirements-dev.lock`, `python -m ruff check .`, `python -m mypy document_reviewer package_desktop.py` et `python -m pytest --cov`. `python package_desktop.py dist` génère l’archive.
 

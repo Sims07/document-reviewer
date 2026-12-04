@@ -8,4 +8,4 @@ Le contexte `review_findings` conserve les remarques localement, les ancre à la
 
 Les données professionnelles sont confidentielles par défaut. Les essais réels sont réservés au poste autorisé. Le démarrage Qt et l’affichage des pages de connexion ont été observés lors de l’expérimentation. L’authentification complète et la fidélité Word restent à valider selon la [recette Windows](../desktop/python/WINDOWS.md). Voir [sécurité](SECURITY_AND_OBSERVABILITY.md) et [ADR plateforme](adr/0005-python-desktop.md).
 
-Le panneau Document ouvre Word natif sur une copie locale modifiable par révision et préserve le DAL original. Voir [ADR-0011](adr/0011-native-word-review.md).
+Le panneau Document ouvre le DAL original dans Word natif. Les modifications et commentaires enregistrés dans Word modifient ce fichier. Voir [ADR-0011](adr/0011-native-word-review.md).

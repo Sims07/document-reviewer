@@ -1,36 +1,32 @@
-# ADR-0011 — Word natif et copies de relecture
+# ADR-0011 — Word natif et DAL original
 
-- Statut : adopté. Le POC d’hébergement a été validé manuellement et le parcours intégré reste à vérifier sur le poste autorisé.
-- Date : 2026-12-04
-- Liens : [ADR-0006](0006-document-reader.md), [ADR-0008](0008-local-campaign-storage.md), [ADR-0009](0009-review-findings-storage-and-export.md), [POC B](https://github.com/Sims07/document-reviewer/pull/23)
+- Statut : adopté, décision révisée le 4 décembre 2026 à la demande du relecteur.
+- Liens : [ADR-0006](0006-document-reader.md), [ADR-0008](0008-local-campaign-storage.md), [ADR-0012](0012-word-comments.md), [POC B](https://github.com/Sims07/document-reviewer/pull/23).
 
 ## Décision
 
-Le panneau Document accueille directement Word Desktop lorsque le relecteur ouvre
-un DAL depuis la campagne. La fenêtre Word contient les commandes de lecture et
-d’édition. Le panneau affiche les erreurs et permet de réessayer. Les remarques
-saisies dans Document Reviewer conservent leur révision et peuvent être situées
-manuellement par page ou par extrait.
+Ouvrir le DAL original via l'association DOCX Windows dans le panneau Document.
+Ne créer aucune copie de relecture et ne pas appliquer le filtre de champs du
+lecteur passif. Word et Windows conservent leurs protections et dialogues
+habituels. Le relecteur peut enregistrer directement ses modifications et
+commentaires dans le DAL. Les anciennes copies ne sont ni effacées ni fusionnées.
 
-Lancer l’ouverture par l’association DOCX Windows et reprendre la séquence
-du POC B. Capturer les fenêtres préexistantes, repérer la nouvelle fenêtre
-Word d’après le nom unique de la copie, l’intégrer avec le conteneur Qt puis
-vérifier le rattachement de façon bornée. Fermer Word normalement ou le détacher
-avant de changer de DAL. La recherche de fenêtre est bornée à 60 secondes.
+Reprendre le rattachement du POC B : refuser les autres fenêtres Word visibles,
+capturer les fenêtres préexistantes, rechercher une nouvelle fenêtre OpusApp
+correspondant au nom du fichier, puis intégrer le HWND avec Qt et vérifier
+son rattachement. Le nom original n'est plus un identifiant unique généré :
+refuser les correspondances ambiguës et ne pas ouvrir simultanément un autre
+document Word. La recherche est bornée à 60 secondes.
 
-Préparer la copie hors du thread UI et la conserver localement par campagne,
-DAL et révision. Comparer l’empreinte au document source et utiliser CopyFile
-pour préserver les flux de sécurité, dont Zone.Identifier. Réutiliser la copie
-annotée sans écraser sa version existante. Le validateur DOCX refuse les objets
-actifs, les ressources externes automatiques et les champs hors de la liste des
-champs admis. Les hyperliens et les champs documentaires usuels tels que TOC,
-PAGE et REF sont acceptés. Word s’ouvre sous les politiques Office et Windows
-du poste.
+Fermer normalement Word ou le détacher avant de changer de DAL. Actualiser
+l'empreinte après la fermeture ou le détachement et avant de terminer le DAL.
+Une modification du contenu reste une nouvelle révision ; les ancrages locaux
+anciens restent soumis à vérification. Les commentaires Word sont lus depuis
+le fichier original enregistré.
 
-## Vérification
+## Recette
 
-Sur le poste autorisé, ouvrir un DOCX synthétique avec une table des matières.
-Vérifier le ruban, le focus, le redimensionnement, l’ajout de commentaires,
-la sauvegarde, le détachement et la réouverture de la copie. Contrôler que
-l’empreinte de l’original est identique et que l’export contient les commentaires
-enregistrés.
+Sur Windows autorisé, ouvrir un DOCX synthétique avec des champs usuels puis
+un DAL autorisé. Vérifier ouverture, ruban, redimensionnement, focus, commentaire,
+Ctrl+S, réouverture du fichier original, FDL, détachement et changement de DAL.
+Vérifier l'absence de nouvelle copie. Ne pas publier de documents réels.

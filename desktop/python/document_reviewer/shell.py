@@ -36,7 +36,6 @@ from .review_workspace.api import DocumentRevisionId, DocumentSelection
 from .review_workspace.browser import create_browser
 from .review_workspace.ports import ReferenceStorageError
 from .review_workspace.source_ui import SourcePanel
-from .review_workspace.word_copy import WordReviewCopyStore, copy_windows_file
 from .review_workspace.word_native_ui import NativeWordPane
 from .workspace_preferences import WorkspacePreferences
 
@@ -70,9 +69,6 @@ class Workspace(QMainWindow):
             )
             database = app_data / "reviews.sqlite3"
         self.preferences = WorkspacePreferences(database.with_name("review-workspace.ini"))
-        self.word_copies = WordReviewCopyStore(
-            database.parent / "word-review-copies", copy_windows_file
-        )
         self.document = NativeWordPane(self.reopen_word, partial(self.maximize_panel, "document"))
         self.document.released.connect(self._native_released)
         store = SQLiteCampaignStore(database)
@@ -191,8 +187,26 @@ class Workspace(QMainWindow):
             self.open_item(self.current_id)
 
     def _native_released(self) -> None:
+        self._refresh_current_revision()
         if self.findings_panel is not None:
             self.findings_panel.refresh()
+
+    def _refresh_current_revision(self) -> bool:
+        if self.current_id is None:
+            return True
+        try:
+            item = self.campaigns.refresh_file(self.current_id)
+        except (OSError, ValueError):
+            status(self.message, "Impossible de relire le DAL enregistré.", "error")
+            return False
+        self.current_selection = DocumentSelection(
+            item.item_id,
+            DocumentRevisionId(item.revision.revision_id),
+            item.name,
+            item.document_version,
+        )
+        self._update_actions(item.status)
+        return True
 
     def _can_leave_native_word(self) -> bool:
         if not self.document.busy():
@@ -270,9 +284,7 @@ class Workspace(QMainWindow):
         if item is None:
             return []
         revision = DocumentRevisionId(item.revision_id)
-        path = self.word_copies.path_for(campaign_id, dal_id, revision)
-        if not path.exists():
-            return []
+        path = Path(self.campaigns.get_item(item.item_id).source_path)
         return read_word_comments(path, campaign_id, dal_id, revision)
 
     def _count_findings(self, campaign_id: CampaignId, dal_id: DalId) -> int | None:
@@ -404,16 +416,7 @@ class Workspace(QMainWindow):
             self.sources["confluence"].select_item(item_id, confluence)
         self.stack.setCurrentIndex(1)
         self._update_actions(item.status)
-        self.document.start(
-            partial(
-                self.word_copies.prepare,
-                path,
-                item.campaign_id,
-                item.dal_id,
-                item.revision.revision_id,
-                item.revision.fingerprint,
-            )
-        )
+        self.document.start(path)
 
     def show_home(self) -> None:
         if not self._can_leave_native_word():
@@ -457,6 +460,8 @@ class Workspace(QMainWindow):
 
     def finish_and_next(self) -> None:
         if self.current_id is None or not self._can_leave_native_word():
+            return
+        if not self._refresh_current_revision():
             return
         item = self.campaigns.set_status(self.current_id, True)
         self._update_actions(item.status)
@@ -531,6 +536,9 @@ class Workspace(QMainWindow):
             status(self.message, "Cette campagne ne contient aucun DAL.", "error")
             return
         try:
+            for item in items:
+                self.campaigns.refresh_file(item.item_id)
+            items = self.campaigns.dashboard(campaign_id)
             stale_count = sum(
                 finding.anchor is not None
                 and finding.revision_id != DocumentRevisionId(item.revision_id)

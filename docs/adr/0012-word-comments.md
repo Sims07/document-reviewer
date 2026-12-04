@@ -1,18 +1,17 @@
 # ADR-0012 — Projection des commentaires Word enregistrés
 
-- Statut : proposé.
+- Statut : adopté, révisé pour le DAL original.
 - Date : 2026-12-04
 - Liens : [ADR-0009](0009-review-findings-storage-and-export.md), [ADR-0011](0011-native-word-review.md).
 
-La copie Word reste la source de vérité de ses commentaires. Ne pas dupliquer ces
-commentaires dans SQLite : chaque actualisation ou export relit la copie
-enregistrée, et projette une identité dérivée de campagne, DAL, révision et
+Le DAL original reste la source de vérité de ses commentaires. Ne pas dupliquer ces
+commentaires dans SQLite : chaque actualisation ou export relit le DAL
+enregistré, et projette une identité dérivée de campagne, DAL, révision et
 identifiant de commentaire OOXML. La liste fusionne cette projection avec
 les remarques locales existantes. Les lignes Word restent en lecture seule
 dans Document Reviewer ; elles se modifient ou se suppriment dans Word.
-Les copies d'anciennes révisions sont conservées, mais ne sont pas agrégées
-automatiquement dans la révision courante. Une reprise ou migration de ces
-commentaires devra être explicite.
+Les anciennes copies éventuelles sont conservées sans être agrégées
+automatiquement. Une reprise de leurs commentaires devra être explicite.
 
 Le lecteur OOXML borné ne charge aucune ressource externe. Il conserve
 l'auteur, la date, le texte et l'extrait du corps lorsque disponible.
