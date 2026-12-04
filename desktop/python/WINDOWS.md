@@ -115,3 +115,15 @@ L’export FDL relit le DAL original enregistré et les remarques locales.
 En cas de lecture impossible, fermer Word
 et réessayer. La position textuelle ne constitue pas un numéro de page Word réel.
 Voir [ADR-0012](../../docs/adr/0012-word-comments.md).
+
+## Consulter une exception Python
+
+Utilisez **Aide → Exporter le journal des exceptions Python…** après avoir relancé
+l’application. Le fichier d’export contient les types d’exception, modules, fonctions,
+numéros de ligne et éventuels codes numériques. Il ne contient pas les textes d’erreur,
+chemins ni données de relecture. Le journal local `python-errors.log` se trouve sous
+`%LOCALAPPDATA%\DocumentReviewer\diagnostics` et garde au plus deux rotations.
+La commande d’export ne crée pas de fichier si aucune exception n’a été enregistrée.
+Un arrêt natif ou une erreur du lanceur initial peut ne laisser aucune trace Python :
+vérifiez alors le Moniteur de fiabilité Windows (`perfmon /rel`) pour le module
+défaillant et le code d’exception, ou le message du terminal qui lance `Start.cmd`.
