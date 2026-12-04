@@ -4,7 +4,9 @@ from uuid import UUID
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QHeaderView
 
+from document_reviewer.design_system import VisualState
 from document_reviewer.review_campaign.adapters import LocalDocumentInspector, SQLiteCampaignStore
+from document_reviewer.review_campaign.api import ReviewStatus
 from document_reviewer.review_campaign.application import CampaignService
 from document_reviewer.review_campaign.ui import CampaignHome
 from tests.fixtures import synthetic_docx
@@ -36,12 +38,15 @@ def test_campaign_dashboard_search_filter_and_open_keyboard(qtbot, tmp_path: Pat
     assert home.table.item(0, 2).text() == "Disponible"
     assert home.table.item(0, 6).text() == "3"
     assert home.open_button.isEnabled() is False
-    assert home.table.horizontalHeader().sectionResizeMode(0) == QHeaderView.ResizeMode.Stretch
-    # The Windows runner may constrain the top-level window to a smaller desktop.
+    header = home.table.horizontalHeader()
+    assert header.visualIndex(3) == 1
+    # A small desktop must still show a useful name to the left of the scroll.
     other_width = sum(home.table.columnWidth(i) for i in range(1, home.table.columnCount()))
     available = home.table.viewport().width() - other_width
-    expected = max(home.table.horizontalHeader().minimumSectionSize(), available)
-    qtbot.waitUntil(lambda: abs(home.table.columnWidth(0) - expected) <= 1)
+    if header.sectionResizeMode(0) == QHeaderView.ResizeMode.Stretch:
+        qtbot.waitUntil(lambda: abs(home.table.columnWidth(0) - available) <= 1)
+    else:
+        assert home.table.columnWidth(0) >= 174
     assert home.table.item(0, 0).toolTip() == home.table.item(0, 0).text()
     assert home.open_button.property("primary") is True
 
@@ -60,3 +65,56 @@ def test_campaign_dashboard_search_filter_and_open_keyboard(qtbot, tmp_path: Pat
     home.table.setFocus()
     qtbot.keyClick(home.table, Qt.Key.Key_Return)
     assert opened == [item.item_id, item.item_id]
+
+
+def test_dashboard_statuses_remain_accessible_when_filtered(qtbot, tmp_path: Path) -> None:
+    service = CampaignService(
+        SQLiteCampaignStore(tmp_path / "reviews.sqlite3"), References(), LocalDocumentInspector()
+    )
+    product = service.create_product("Produit synthétique")
+    version = service.create_version(product.product_id, "2.0")
+    campaign = service.create_campaign(version.version_id, "Relecture de décembre")
+    paths = [
+        synthetic_docx(tmp_path / f"DAL-{i}.docx", f"<w:p><w:r><w:t>{i}</w:t></w:r></w:p>")
+        for i in range(3)
+    ]
+    todo, working, finished = service.import_documents(campaign.campaign_id, paths)
+    service.item_opened(working.item_id)
+    service.set_status(finished.item_id, True)
+    paths[0].unlink()
+
+    home = CampaignHome(service)
+    qtbot.addWidget(home)
+    home.resize(820, 650)
+    home.show()
+    qtbot.waitUntil(lambda: home.table.rowCount() == 3)
+    assert home.table.horizontalHeader().visualIndex(3) == 1
+    assert home.table.columnWidth(0) >= 174
+    assert home.progress.value() == 33
+    assert home.progress.accessibleDescription() == "1 / 3 terminés"
+    assert all(metric.value.text() == "1" for metric in home.metrics.values())
+
+    states = {}
+    for row in range(home.table.rowCount()):
+        status = home.table.item(row, 3)
+        file = home.table.item(row, 2)
+        states[status.text()] = status.data(Qt.ItemDataRole.UserRole.value + 1)
+        assert status.data(Qt.ItemDataRole.AccessibleTextRole) == status.text()
+        if status.data(Qt.ItemDataRole.UserRole) == str(todo.item_id):
+            assert file.text() == "Introuvable"
+            assert file.toolTip() == "Fichier manquant ou déplacé"
+            assert file.data(Qt.ItemDataRole.UserRole.value + 1) == VisualState.WARNING.value
+    assert states == {
+        "À traiter": VisualState.PENDING.value,
+        "En cours": VisualState.PROGRESS.value,
+        "Terminé": VisualState.SUCCESS.value,
+    }
+
+    home.filter.setCurrentIndex(home.filter.findData(ReviewStatus.IN_PROGRESS.value))
+    assert home.table.rowCount() == 1
+    assert home.table.item(0, 3).text() == "En cours"
+    assert home.progress.value() == 33  # Campaign counters are not filter-dependent.
+    home.search.setText("introuvable")
+    assert home.table.rowCount() == 0
+    assert home.empty_state.isVisible()
+    assert "Aucun DAL" in home.empty_state.text()

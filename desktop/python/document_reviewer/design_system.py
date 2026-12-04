@@ -1,11 +1,13 @@
 """Shared visual and interaction defaults for the desktop shell."""
 
 from collections.abc import Callable
+from enum import StrEnum
 
-from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QAction, QKeyEvent, QResizeEvent
+from PySide6.QtCore import QModelIndex, QPersistentModelIndex, QPointF, QRectF, QSize, Qt
+from PySide6.QtGui import QAction, QColor, QFont, QKeyEvent, QPainter, QPen, QPixmap, QResizeEvent
 from PySide6.QtWidgets import (
     QApplication,
+    QFrame,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -15,8 +17,13 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QSplitter,
     QSplitterHandle,
+    QStyle,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
     QTableWidget,
+    QTableWidgetItem,
     QToolButton,
+    QVBoxLayout,
     QWidget,
 )
 
@@ -38,7 +45,7 @@ QToolButton:focus, QPushButton:focus, QLineEdit:focus, QSpinBox:focus, QPlainTex
     border: 2px solid #184aa1;
 }
 QLabel[heading="true"] { font-weight: bold; font-size: 15px; }
-QLabel[pageTitle="true"] { font-weight: bold; font-size: 20px; }
+QLabel[pageTitle="true"] { font-weight: bold; font-size: 24px; }
 QPushButton[primary="true"] { background: #2459a6; color: white; font-weight: bold; }
 QPushButton[primary="true"]:hover { background: #184581; }
 QPushButton[primary="true"]:disabled { background: #edf0f4; color: #59667b; }
@@ -52,6 +59,34 @@ QSplitter::handle { background: #687991; }
 QSplitter::handle:focus { background: #184aa1; }
 QProgressBar { border: 1px solid #687991; text-align: center; }
 QProgressBar::chunk { background: #2756a8; }
+QFrame[dashboardSurface="true"] {
+    background: #ffffff; border: 1px solid #d5deea; border-radius: 10px;
+}
+QFrame[dashboardSurface="true"] QLabel { background: transparent; }
+QLabel[dashboardHint="true"] { color: #475b73; }
+QLabel[metricValue="true"] { font-size: 22px; font-weight: bold; }
+QLabel[metricCaption="true"] { font-weight: bold; }
+QComboBox[dashboardControl="true"], QLineEdit[dashboardControl="true"] {
+    background: white; border: 1px solid #687991; border-radius: 6px;
+    min-height: 28px; padding: 2px 8px;
+}
+QComboBox[dashboardControl="true"]::drop-down { width: 22px; }
+QComboBox[dashboardControl="true"]:focus, QLineEdit[dashboardControl="true"]:focus {
+    border: 2px solid #184aa1; padding-left: 7px;
+}
+QTableWidget[dashboardTable="true"] {
+    background: white; border: 1px solid #d5deea; border-radius: 8px;
+    padding: 0; alternate-background-color: #f5f8fc;
+    selection-background-color: #dceaff; selection-color: #14213a;
+}
+QTableWidget[dashboardTable="true"]::item { padding: 6px 8px; }
+QTableWidget[dashboardTable="true"] QHeaderView::section {
+    background: #eaf0f8; padding: 8px; border-bottom: 1px solid #d5deea;
+}
+QProgressBar[dashboardProgress="true"] {
+    background: #e5ecf6; border: 0; border-radius: 4px; min-height: 7px; max-height: 7px;
+}
+QProgressBar[dashboardProgress="true"]::chunk { background: #2459a6; border-radius: 4px; }
 """
 
 
@@ -79,15 +114,177 @@ def primary_button(text: str) -> QPushButton:
     return button
 
 
+class VisualState(StrEnum):
+    PENDING = "pending"
+    PROGRESS = "progress"
+    SUCCESS = "success"
+    WARNING = "warning"
+
+
+_STATE_COLORS = {
+    VisualState.PENDING: ("#3a506b", "#e7edf5"),
+    VisualState.PROGRESS: ("#204f92", "#e3eeff"),
+    VisualState.SUCCESS: ("#125b40", "#e0f3e8"),
+    VisualState.WARNING: ("#8b3229", "#fce9e5"),
+}
+_CELL_STATE = Qt.ItemDataRole.UserRole.value + 1
+
+
+def _draw_state(painter: QPainter, x: float, y: float, state: VisualState) -> None:
+    fg, _ = _STATE_COLORS[state]
+    painter.save()
+    painter.translate(x, y)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    pen = QPen(QColor(fg), 1.5)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    painter.setPen(pen)
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.drawEllipse(QRectF(1.7, 1.7, 12.6, 12.6))
+    if state is VisualState.PROGRESS:
+        painter.drawLine(QPointF(8, 4.7), QPointF(8, 8))
+        painter.drawLine(QPointF(8, 8), QPointF(10.7, 9.5))
+    elif state is VisualState.SUCCESS:
+        painter.drawLine(QPointF(4.7, 8), QPointF(7, 10.1))
+        painter.drawLine(QPointF(7, 10.1), QPointF(11.5, 5.5))
+    elif state is VisualState.WARNING:
+        painter.drawLine(QPointF(8, 4.8), QPointF(8, 8.5))
+        painter.drawPoint(QPointF(8, 11))
+    painter.restore()
+
+
+def dashboard_surface() -> QFrame:
+    surface = QFrame()
+    surface.setProperty("dashboardSurface", True)
+    return surface
+
+
+def dashboard_hint(text: str = "") -> QLabel:
+    label = QLabel(text)
+    label.setProperty("dashboardHint", True)
+    label.setTextFormat(Qt.TextFormat.PlainText)
+    return label
+
+
+class StatusMetric(QFrame):
+    def __init__(self, caption: str, state: VisualState) -> None:
+        super().__init__()
+        self.setProperty("dashboardSurface", True)
+        self.caption = caption
+        glyph = QLabel()
+        glyph.setFixedSize(16, 16)
+        ratio = glyph.devicePixelRatioF()
+        icon = QPixmap(round(16 * ratio), round(16 * ratio))
+        icon.setDevicePixelRatio(ratio)
+        icon.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(icon)
+        _draw_state(painter, 0, 0, state)
+        painter.end()
+        glyph.setPixmap(icon)
+        title = QLabel(caption)
+        title.setProperty("metricCaption", True)
+        self.value = QLabel()
+        self.value.setProperty("metricValue", True)
+        top = QHBoxLayout()
+        top.setContentsMargins(0, 0, 0, 0)
+        top.setSpacing(6)
+        top.addWidget(glyph)
+        top.addWidget(title, 1)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(12, 8, 12, 8)
+        layout.setSpacing(0)
+        layout.addLayout(top)
+        layout.addWidget(self.value)
+        self.set_count(0)
+
+    def set_count(self, count: int) -> None:
+        self.value.setText(str(count))
+        self.value.setAccessibleName(f"{self.caption} : {count} DAL")
+
+
+def set_cell_state(item: QTableWidgetItem, state: VisualState) -> None:
+    item.setData(_CELL_STATE, state.value)
+    item.setData(Qt.ItemDataRole.AccessibleTextRole, item.text())
+
+
+class _StatusCellDelegate(QStyledItemDelegate):
+    def paint(
+        self,
+        painter: QPainter,
+        option: QStyleOptionViewItem,
+        index: QModelIndex | QPersistentModelIndex,
+    ) -> None:
+        value = index.data(_CELL_STATE)
+        if value is None:
+            super().paint(painter, option, index)
+            return
+        state = VisualState(value)
+        cell = QStyleOptionViewItem(option)
+        self.initStyleOption(cell, index)
+        bounds = QRectF(cell.rect)
+        # Native selection and focus are drawn first. The same readable badge
+        # then sits inside the row, including when a keyboard user selects it.
+        label = cell.text
+        cell.text = ""
+        style = cell.widget.style() if cell.widget is not None else QApplication.style()
+        style.drawControl(QStyle.ControlElement.CE_ItemViewItem, cell, painter, cell.widget)
+        width = bounds.width() - 12
+        if width < 24:
+            return
+        painter.save()
+        painter.setClipRect(bounds)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        font = QFont(cell.font)
+        font.setWeight(QFont.Weight.DemiBold)
+        painter.setFont(font)
+        metrics = painter.fontMetrics()
+        text = metrics.elidedText(label, Qt.TextElideMode.ElideRight, max(0, int(width - 30)))
+        pill_width = metrics.horizontalAdvance(text) + 30
+        pill = QRectF(bounds.x() + 6, bounds.center().y() - 11, pill_width, 22)
+        fg, bg = _STATE_COLORS[state]
+        painter.setBrush(QColor(bg))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.drawRoundedRect(pill, 11, 11)
+        _draw_state(painter, pill.x() + 5, pill.y() + 3, state)
+        painter.setPen(QColor(fg))
+        painter.drawText(
+            pill.adjusted(24, 0, -6, 0),
+            (Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter).value,
+            text,
+        )
+        painter.restore()
+
+
+class DocumentTable(QTableWidget):
+    """Keep the document name readable before exposing secondary columns."""
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        header = self.horizontalHeader()
+        secondary = sum(self.columnWidth(i) for i in range(1, self.columnCount()))
+        name_minimum = max(174, self.fontMetrics().averageCharWidth() * 25)
+        if self.viewport().width() - secondary < name_minimum:
+            if header.sectionResizeMode(0) == QHeaderView.ResizeMode.Stretch:
+                header.setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
+            if self.columnWidth(0) < name_minimum:
+                header.resizeSection(0, name_minimum)
+        elif header.sectionResizeMode(0) != QHeaderView.ResizeMode.Stretch:
+            header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+
+
 def document_table(table: QTableWidget) -> None:
+    table.setProperty("dashboardTable", True)
+    table.setItemDelegate(_StatusCellDelegate(table))
+    table.setShowGrid(False)
     table.setAlternatingRowColors(True)
-    table.verticalHeader().setDefaultSectionSize(32)
+    table.verticalHeader().setDefaultSectionSize(39)
     table.verticalHeader().setVisible(False)
     header = table.horizontalHeader()
     header.setMinimumSectionSize(65)
     header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
     header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-    for column, width in enumerate((0, 100, 145, 105, 105, 105, 110, 150)):
+    # Status is the next visible column; logical indices remain stable.
+    header.moveSection(header.visualIndex(3), 1)
+    for column, width in enumerate((0, 110, 125, 106, 100, 100, 86, 136)):
         if column:
             header.resizeSection(column, width)
 
