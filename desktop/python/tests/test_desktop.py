@@ -13,9 +13,10 @@ from PySide6.QtGui import QPainter, QPdfWriter
 from PySide6.QtTest import QSignalSpy
 from PySide6.QtWebEngineCore import QWebEngineLoadingInfo, QWebEnginePage, QWebEngineUrlRequestInfo
 from PySide6.QtWebEngineWidgets import QWebEngineView
-from PySide6.QtWidgets import QMessageBox, QSplitter, QTabWidget, QToolButton
+from PySide6.QtWidgets import QMessageBox, QPushButton, QSplitter, QTabWidget, QToolButton
 from shiboken6 import delete
 
+from document_reviewer import __main__ as desktop_entry
 from document_reviewer.design_system import install
 from document_reviewer.review_campaign.adapters import LocalDocumentInspector, SQLiteCampaignStore
 from document_reviewer.review_campaign.application import CampaignService
@@ -81,6 +82,27 @@ def workspace(tmp_path, monkeypatch):
     monkeypatch.setattr(NativeWordPane, "start", lambda self, prepare: None)
     with open_workspace(tmp_path / "reviews.sqlite3") as window:
         yield window
+
+
+def test_technical_diagnostics_are_only_in_the_global_help_menu(workspace, tmp_path, monkeypatch):
+    exports = []
+    monkeypatch.setattr(
+        desktop_entry,
+        "save_diagnostics",
+        lambda window, directory: exports.append((window, directory)),
+    )
+    desktop_entry.add_diagnostics_help(workspace, tmp_path)
+    workspace.show()
+
+    buttons = workspace.statusBar().findChildren(QPushButton)
+    assert [button.text() for button in buttons] == ["Aide"]
+    menu = buttons[0].menu()
+    assert menu is not None
+    (action,) = menu.actions()
+    assert action.text() == "Exporter les diagnostics techniques…"
+    assert not exports
+    action.trigger()
+    assert exports == [(workspace, tmp_path)]
 
 
 def test_minimize_restore_does_not_close_or_change_documents(workspace, caplog, qtbot):

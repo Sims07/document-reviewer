@@ -28,6 +28,7 @@ from ..design_system import (
     ToolbarGlyph,
     VisualState,
     dashboard_hint,
+    primary_button,
     status,
 )
 from ..review_campaign.api import CampaignId, DalId
@@ -200,11 +201,9 @@ class ReviewFindingsPanel(QWidget):
             glyph=ToolbarGlyph.RELOAD,
             tooltip="Actualiser les commentaires Word après avoir enregistré le DAL (Ctrl+S)",
         )
-        self.export_button = toolbar.command(
-            "Exporter la fiche de lecture Excel…",
-            self.export_fdl,
-            glyph=ToolbarGlyph.EXPORT,
-        )
+        self.export_button = primary_button("Exporter la fiche Excel…")
+        self.export_button.setToolTip("Exporter la fiche de lecture du DAL au format Excel (.xlsx)")
+        self.export_button.clicked.connect(self.export_fdl)
         self.export_options = toolbar.command("Options de la fiche de lecture…", self.edit_export)
         self.profile_button = toolbar.command("Profil du relecteur…", self.edit_profile)
         self.search = QLineEdit()
@@ -265,6 +264,7 @@ class ReviewFindingsPanel(QWidget):
         layout.addWidget(self.list, 1)
         layout.addWidget(self.empty, 1)
         layout.addWidget(self.selection_toolbar)
+        layout.addWidget(self.export_button, alignment=Qt.AlignmentFlag.AlignRight)
         layout.addWidget(self.status)
         self.search.textChanged.connect(self.refresh_table)
         self.priority_filter.currentIndexChanged.connect(self.refresh_table)
