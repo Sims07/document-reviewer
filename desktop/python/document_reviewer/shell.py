@@ -1,11 +1,21 @@
 """Desktop composition root for campaigns and the three-pane review workspace."""
 
 import sys
+from ctypes.wintypes import MSG
 from functools import partial
 from pathlib import Path
 from uuid import UUID
 
-from PySide6.QtCore import QEvent, QObject, QSignalBlocker, QSize, QStandardPaths, Qt, QTimer
+from PySide6.QtCore import (
+    QByteArray,
+    QEvent,
+    QObject,
+    QSignalBlocker,
+    QSize,
+    QStandardPaths,
+    Qt,
+    QTimer,
+)
 from PySide6.QtGui import (
     QAction,
     QCloseEvent,
@@ -674,6 +684,43 @@ class Workspace(QMainWindow):
                 "error",
             )
 
+    def _detach_word_for_minimize(self) -> bool:
+        if self.document.detach(for_minimize=True):
+            LOG.info("word_detached_for_minimize")
+            return True
+        LOG.warning("word_minimize_blocked")
+        status(
+            self.message, "Réduction annulée. Détachez Word avant de réduire la fenêtre.", "error"
+        )
+        return False
+
+    def nativeEvent(
+        self, eventType: QByteArray | bytes | bytearray | memoryview, message: int
+    ) -> object:
+        if (
+            sys.platform == "win32"
+            and eventType == b"windows_generic_MSG"
+            and message
+            and hasattr(self, "document")
+            and self.document.attached()
+        ):
+            import win32con
+
+            command = MSG.from_address(int(message))
+            if (
+                command.message == win32con.WM_SYSCOMMAND
+                and (command.wParam & 0xFFF0) == win32con.SC_MINIMIZE
+            ):
+                # The caption button can be intercepted before Qt hides its foreign HWND.
+                if not self._detach_word_for_minimize():
+                    return True, 0
+        return super().nativeEvent(eventType, message)
+
+    def _protect_minimized_window(self, previous: Qt.WindowState) -> None:
+        # Some Windows paths (e.g. taskbar/workspace controls) do not send SC_MINIMIZE.
+        if self.isMinimized() and self.document.attached() and not self._detach_word_for_minimize():
+            self.setWindowState(previous & ~Qt.WindowState.WindowMinimized)
+
     def _logged_word_state(self) -> str:
         if self.document.attached():
             return "attached"
@@ -688,6 +735,9 @@ class Workspace(QMainWindow):
                     "minimized" if self.isMinimized() else "restored",
                     self._logged_word_state(),
                 )
+                if self.isMinimized() and self.document.attached():
+                    previous = event.oldState()
+                    QTimer.singleShot(0, self, partial(self._protect_minimized_window, previous))
         super().changeEvent(event)
 
     def closeEvent(self, event: QCloseEvent) -> None:

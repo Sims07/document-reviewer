@@ -29,3 +29,124 @@ def test_native_start_passes_original_path(qtbot, tmp_path, monkeypatch) -> None
     assert opened == [source]
     assert list(tmp_path.iterdir()) == [source]
     assert source.read_bytes() == b"synthetic content delegated to Word"
+
+
+def test_reattaches_only_the_same_detached_window(qtbot, tmp_path, monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    from document_reviewer.review_workspace.word_native_ui import DetachedWord
+
+    pane = NativeWordPane(lambda: None, lambda: None)
+    qtbot.addWidget(pane)
+    path = tmp_path / "DAL fictif.docx"
+    owner = (12, 21)
+    marker = DetachedWord(path, 42, owner)
+    pane.detached_for_minimize = marker
+    observed: list[int] = []
+    monkeypatch.setattr(pane, "attach", observed.append)
+    monkeypatch.setitem(sys.modules, "pywintypes", SimpleNamespace(error=OSError))
+    monkeypatch.setitem(
+        sys.modules,
+        "win32gui",
+        SimpleNamespace(
+            IsWindow=lambda handle: True,
+            GetParent=lambda handle: 0,
+            GetClassName=lambda handle: "OpusApp",
+            GetWindowText=lambda handle: "DAL fictif - Word",
+        ),
+    )
+    monkeypatch.setitem(
+        sys.modules, "win32process", SimpleNamespace(GetWindowThreadProcessId=lambda handle: owner)
+    )
+    assert not pane.reattach_after_minimize(tmp_path / "Autre DAL.docx")
+    assert pane.detached_for_minimize == marker
+    assert pane.reattach_after_minimize(path)
+    pane.timer.stop()
+    assert pane.path == path
+    assert observed == [42]
+    assert pane.detached_for_minimize is None
+    pane.detached_for_minimize = marker
+    owner = (12, 22)
+    assert not pane.reattach_after_minimize(path)
+    assert observed == [42]
+
+
+def test_an_opening_word_window_is_not_attached_while_minimized(qtbot, monkeypatch):
+    import sys
+
+    pane = NativeWordPane(lambda: None, lambda: None)
+    qtbot.addWidget(pane)
+    pane.showMinimized()
+    qtbot.waitUntil(pane.isMinimized)
+    monkeypatch.setitem(sys.modules, "win32gui", None)
+    pane.poll()  # No native call or attachment should run while minimized.
+    assert pane.open_paused_at is not None
+    assert not pane.attached()
+
+
+def test_detaching_for_minimize_does_not_close_or_save_the_original(qtbot, tmp_path, monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    from document_reviewer.review_workspace.word_native_ui import DetachedWord
+
+    pane = NativeWordPane(lambda: None, lambda: None)
+    qtbot.addWidget(pane)
+    path = tmp_path / "DAL fictif.docx"
+    path.write_bytes(b"synthetic DAL")
+    pane.path = path
+    pane.handle = 42
+    calls: list[tuple[str, tuple[object, ...]]] = []
+
+    def record(name):
+        return lambda *args: calls.append((name, args))
+
+    pane.foreign = SimpleNamespace(setParent=record("Qt parent"))
+    pane.restore_placement = record("placement")
+    monkeypatch.setitem(sys.modules, "pywintypes", SimpleNamespace(error=OSError))
+    monkeypatch.setitem(
+        sys.modules,
+        "win32con",
+        SimpleNamespace(
+            GWL_STYLE=-16,
+            GWL_EXSTYLE=-20,
+            SWP_NOMOVE=2,
+            SWP_NOSIZE=1,
+            SWP_NOZORDER=4,
+            SWP_FRAMECHANGED=32,
+            SW_SHOW=5,
+        ),
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "win32gui",
+        SimpleNamespace(
+            IsWindow=lambda handle: True,
+            GetWindowText=lambda handle: "DAL fictif - Word",
+            SetParent=record("Windows parent"),
+            SetWindowLong=record("style"),
+            SetWindowPos=record("position"),
+            ShowWindow=record("show"),
+            GetParent=lambda handle: 0,
+        ),
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "win32process",
+        SimpleNamespace(GetWindowThreadProcessId=lambda handle: (12, 21)),
+    )
+    with qtbot.waitSignal(pane.released, timeout=1000):
+        assert pane.detach(for_minimize=True)
+    assert pane.detached_for_minimize == DetachedWord(path, 42, (12, 21))
+    assert not pane.attached()
+    assert [name for name, _ in calls] == [
+        "Qt parent",
+        "Windows parent",
+        "style",
+        "style",
+        "placement",
+        "position",
+        "show",
+    ]
+    assert path.read_bytes() == b"synthetic DAL"
