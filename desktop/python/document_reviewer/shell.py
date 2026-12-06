@@ -41,6 +41,7 @@ from PySide6.QtWidgets import (
 
 from .design_system import (
     CompactToolbar,
+    OperationCover,
     ReviewFeedback,
     ToolbarGlyph,
     VisualState,
@@ -50,6 +51,7 @@ from .design_system import (
     status,
 )
 from .diagnostics import LOG, record_handled_exception
+from .operation_ui import OperationRunner
 from .review_campaign.adapters import LocalDocumentInspector, SQLiteCampaignStore
 from .review_campaign.api import CampaignId, DalId, ReviewItemSummary, ReviewStatus
 from .review_campaign.application import CampaignService, MissingDocumentError
@@ -108,9 +110,12 @@ class Workspace(QMainWindow):
         self.campaigns = CampaignService(store, self.references, LocalDocumentInspector())
         if findings is not None:
             findings.word_comments = self._saved_word_findings
+        self.operation_cover = OperationCover(self)
+        self.operations = OperationRunner(self.operation_cover)
         self.home = CampaignHome(
             self.campaigns,
             self._count_findings if findings is not None else None,
+            operations=self.operations,
         )
         self.home.open_item.connect(self.open_item)
         self.home.campaign_selected.connect(self.remember_campaign)
@@ -273,6 +278,8 @@ class Workspace(QMainWindow):
         return True
 
     def _word_exit_target(self) -> DetachedWord | None:
+        if self.operations.job is not None:
+            raise OSError("Attendez la fin de l’opération en cours.")
         if self.word_job is not None:
             raise OSError("Enregistrement et fermeture du DAL déjà en cours.")
         target = self.document.save_close_target()
@@ -331,14 +338,21 @@ class Workspace(QMainWindow):
         self.document.set_save_in_progress(True)
         self.finish_button.setEnabled(False)
         self._word_feedback("Enregistrement et fermeture du DAL dans Word…")
+        self.operation_cover.start(
+            "Enregistrement et fermeture du DAL",
+            "Document Reviewer poursuit automatiquement dès que Word a terminé.",
+        )
         job.finished.connect(self._word_exit_finished)
         job.start()
 
         def explain_wait() -> None:
             if self.word_job is job:
-                self._word_feedback(
-                    "Word n’a pas encore répondu. Vérifiez s’il affiche une boîte de dialogue."
+                guidance = (
+                    "Word n’a pas encore répondu. Si Word affiche une boîte de dialogue, "
+                    "ouvrez-la depuis la barre des tâches ou avec Alt+Tab."
                 )
+                self._word_feedback(guidance)
+                self.operation_cover.set_detail(guidance)
 
         QTimer.singleShot(12000, self, explain_wait)
 
@@ -368,16 +382,21 @@ class Workspace(QMainWindow):
         self.word_job = None
         self.word_callbacks = None
         job.deleteLater()
-        if self.current_id is not None:
-            self._update_actions(self.campaigns.get_item(self.current_id).status)
-        if not job.result.closed:
-            blocked(job.result.message)
-        elif not confirmed:
-            blocked("Le DAL a été enregistré, mais sa fenêtre Word ne s’est pas libérée.")
-        else:
-            self._native_released()
-            self._word_feedback("")
-            continuation()
+        try:
+            if self.current_id is not None:
+                self._update_actions(self.campaigns.get_item(self.current_id).status)
+            if not job.result.closed:
+                blocked(job.result.message)
+            elif not confirmed:
+                blocked("Le DAL a été enregistré, mais sa fenêtre Word ne s’est pas libérée.")
+            else:
+                self._native_released()
+                self._word_feedback("")
+                continuation()
+        finally:
+            # Keep the cover during release and navigation, not just during COM.
+            if self.word_job is None:
+                self.operation_cover.end()
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
         if (
@@ -714,6 +733,7 @@ class Workspace(QMainWindow):
             selected_anchor=lambda: None,
             navigate=None,
             source_path=lambda: path,
+            operations=self.operations,
         )
         dock = QDockWidget("Remarques", self)
         dock.setObjectName("reviewFindingsDock")
@@ -735,32 +755,50 @@ class Workspace(QMainWindow):
         if campaign_id is None or self.review_findings is None:
             status(self.message, "Sélectionnez une campagne avant l’export.", "error")
             return
-        items = self.campaigns.dashboard(campaign_id)
-        if not items:
-            status(self.message, "Cette campagne ne contient aucun DAL.", "error")
-            return
-        try:
-            for item in items:
-                if item.item_id == self.current_id:
-                    if not self._refresh_current_revision():
-                        return
-                else:
-                    self.campaigns.refresh_file(item.item_id)
-            items = self.campaigns.dashboard(campaign_id)
-            stale_count = sum(
+        campaigns, findings = self.campaigns, self.review_findings
+
+        def verify_campaign() -> tuple[tuple[ReviewItemSummary, ...], int]:
+            for item in campaigns.dashboard(campaign_id):
+                campaigns.refresh_file(item.item_id)
+            items = campaigns.dashboard(campaign_id)
+            stale = sum(
                 finding.anchor is not None
                 and finding.revision_id != DocumentRevisionId(item.revision_id)
                 for item in items
-                for finding in self.review_findings.list_for_dal(campaign_id, item.dal_id)
+                for finding in findings.list_for_dal(campaign_id, item.dal_id)
             )
-        except (PersistenceError, OSError, ValueError):
-            status(
+            return items, stale
+
+        self.operations.run(
+            "Vérification des DAL et des remarques",
+            verify_campaign,
+            lambda result: self._choose_campaign_export(campaign_id, *result),
+            lambda: status(
                 self.message,
                 "Impossible de lire toutes les remarques. "
                 "Enregistrez puis fermez Word et réessayez.",
                 "error",
-            )
+            ),
+        )
+
+    def _choose_campaign_export(
+        self, campaign_id: CampaignId, items: tuple[ReviewItemSummary, ...], stale_count: int
+    ) -> None:
+        findings = self.review_findings
+        if findings is None:
             return
+        if not items:
+            status(self.message, "Cette campagne ne contient aucun DAL.", "error")
+            return
+        current = next((item for item in items if item.item_id == self.current_id), None)
+        if current is not None:
+            self.current_selection = DocumentSelection(
+                current.item_id,
+                DocumentRevisionId(current.revision_id),
+                current.name,
+                current.document_version,
+            )
+            self._update_actions(current.status)
         if stale_count:
             status(
                 self.message,
@@ -791,21 +829,28 @@ class Workspace(QMainWindow):
             if answer != QMessageBox.StandardButton.Yes:
                 return
             overwrite = True
-        try:
-            exports = self.review_findings.export_campaign(
-                campaign_id=campaign_id,
-                dal_sources=sources,
-                destination_directory=destination,
-                writer=OpenpyxlReadingSheetWriter(),
-                overwrite=overwrite,
+
+        def write_campaign() -> int:
+            return len(
+                findings.export_campaign(
+                    campaign_id=campaign_id,
+                    dal_sources=sources,
+                    destination_directory=destination,
+                    writer=OpenpyxlReadingSheetWriter(),
+                    overwrite=overwrite,
+                )
             )
-            status(self.message, f"{len(exports)} fiches de lecture générées.", "success")
-        except (OSError, ValueError, PersistenceError) as error:
-            status(
+
+        self.operations.run(
+            "Export des fiches de lecture",
+            write_campaign,
+            lambda count: status(self.message, f"{count} fiches de lecture générées.", "success"),
+            lambda: status(
                 self.message,
-                f"Les fiches de lecture n’ont pas pu être créées : {error}",
+                "Export interrompu. Vérifiez le dossier de destination avant de réessayer.",
                 "error",
-            )
+            ),
+        )
 
     def _detach_word_for_minimize(self) -> bool:
         if self.word_job is not None:

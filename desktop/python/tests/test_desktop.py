@@ -4,6 +4,7 @@ import sys
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from threading import Event
 from uuid import UUID
 from zipfile import ZipFile
 
@@ -13,7 +14,14 @@ from PySide6.QtGui import QPainter, QPdfWriter
 from PySide6.QtTest import QSignalSpy
 from PySide6.QtWebEngineCore import QWebEngineLoadingInfo, QWebEnginePage, QWebEngineUrlRequestInfo
 from PySide6.QtWebEngineWidgets import QWebEngineView
-from PySide6.QtWidgets import QMessageBox, QPushButton, QSplitter, QTabWidget, QToolButton
+from PySide6.QtWidgets import (
+    QApplication,
+    QMessageBox,
+    QPushButton,
+    QSplitter,
+    QTabWidget,
+    QToolButton,
+)
 from shiboken6 import delete
 
 from document_reviewer import __main__ as desktop_entry
@@ -911,9 +919,11 @@ def test_finish_requires_save_success_and_opens_next_once(workspace, qtbot, monk
     workspace.finish_button.trigger()
     assert "Enregistrement" in workspace.finish_feedback.text()
     assert not workspace.finish_button.isEnabled()
+    assert workspace.operation_cover.isVisible()
     workspace.finish_and_next()  # Double click never starts another save.
     qtbot.waitUntil(lambda: workspace.word_job is None)
     assert len(calls) == 1
+    assert not workspace.operation_cover.isVisible()
     assert "refusé" in workspace.finish_feedback.text()
     assert workspace.current_id == first.item_id
     assert workspace.campaigns.get_item(first.item_id).status == ReviewStatus.IN_PROGRESS
@@ -924,6 +934,7 @@ def test_finish_requires_save_success_and_opens_next_once(workspace, qtbot, monk
     attempts = []
 
     def delayed_release(target):
+        assert workspace.operation_cover.isVisible()
         attempts.append(workspace.current_id)
         return len(attempts) >= 2 and confirmed(target)
 
@@ -931,6 +942,7 @@ def test_finish_requires_save_success_and_opens_next_once(workspace, qtbot, monk
     workspace.finish_button.trigger()
     qtbot.waitUntil(lambda: workspace.word_job is None)
     assert attempts == [first.item_id, first.item_id]
+    assert not workspace.operation_cover.isVisible()
     finished = workspace.campaigns.get_item(first.item_id)
     assert calls == [(source, 42, (7, 9))] * 2
     assert finished.status == ReviewStatus.DONE
@@ -949,6 +961,48 @@ def test_back_saves_word_without_marking_the_item_done(workspace, qtbot, monkeyp
     assert workspace.stack.currentIndex() == 0
     assert workspace.current_id is None
     assert workspace.campaigns.get_item(first.item_id).status == ReviewStatus.IN_PROGRESS
+
+
+def test_back_cover_remains_animated_and_visible_until_the_home_page(
+    workspace, qtbot, monkeypatch, tmp_path
+):
+    from document_reviewer.review_workspace import word_native_ui
+
+    source, first, _second = import_review_pair(workspace, tmp_path)
+    native_save_fixture(workspace, monkeypatch, source)
+    save = word_native_ui.save_and_close_word
+    permit_save = Event()
+    frames = []
+    transitions = []
+
+    def delayed_save(*args):
+        if not permit_save.wait(5):
+            raise TimeoutError("Synthetic Word job did not receive clearance.")
+        return save(*args)
+
+    monkeypatch.setattr(word_native_ui, "save_and_close_word", delayed_save)
+    workspace.show()
+    cover = workspace.operation_cover
+    workspace.stack.currentChanged.connect(
+        lambda index: transitions.append((index, cover.isVisible()))
+    )
+    workspace.back_button.trigger()
+    try:
+        assert QApplication.activeModalWidget() is cover
+        assert cover.isVisible() and cover.isWindow()
+        assert cover.indicator.isVisible()
+        assert cover.indicator.minimum() == cover.indicator.maximum() == 0
+        assert workspace.current_id == first.item_id
+        qtbot.keyClick(cover, Qt.Key.Key_Escape)
+        assert cover.isVisible()
+        QTimer.singleShot(0, lambda: frames.append(cover.indicator.isVisible()))
+        qtbot.waitUntil(lambda: frames == [True])
+    finally:
+        permit_save.set()
+        qtbot.waitUntil(lambda: workspace.word_job is None)
+    assert transitions == [(0, True)]
+    assert not cover.isVisible()
+    assert QApplication.activeModalWidget() is None
 
 
 def test_closing_app_waits_for_word_and_aborts_on_refusal(workspace, qtbot, monkeypatch, tmp_path):
@@ -1009,3 +1063,46 @@ def test_app_icon_is_visible_at_taskbar_sizes_even_after_minimization(workspace,
     qtbot.waitUntil(workspace.isMinimized)
     assert workspace.windowIcon().cacheKey() == icon.cacheKey()
     workspace.showNormal()
+
+
+def test_local_operation_covers_async_work_and_releases_on_error(workspace, qtbot):
+    workspace.show()
+    runner = workspace.operations
+    cover = workspace.operation_cover
+    allow = Event()
+    results = []
+
+    def delayed_work():
+        if not allow.wait(5):
+            raise TimeoutError("Synthetic import timeout")
+        return 2
+
+    def completed(count):
+        assert not cover.isVisible()
+        results.append(count)
+
+    def failed():
+        assert not cover.isVisible()
+        results.append("failed")
+
+    runner.run("Import synthétique", delayed_work, completed, failed)
+    try:
+        job = runner.job
+        assert job is not None and cover.isVisible()
+        runner.run("Demande en double", lambda: 3, completed, failed)
+        assert runner.job is job
+        assert not workspace.close()
+        assert workspace.isVisible()
+    finally:
+        allow.set()
+        qtbot.waitUntil(lambda: runner.job is None)
+    assert results == [2]
+
+    def error():
+        raise OSError("Synthetic export failure")
+
+    runner.run("Export synthétique", error, completed, failed)
+    qtbot.waitUntil(lambda: runner.job is None)
+    assert results == [2, "failed"]
+    assert workspace.isVisible()
+    assert not cover.isVisible()

@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..design_system import status
+from ..design_system import ActivityIndicator, status
 from ..diagnostics import record_handled_exception
 from .api import UPDATE_EXIT, Release, UpdateCheckError
 
@@ -76,10 +76,13 @@ class UpdatePanel(QWidget):
         self.ready = False
         self.installed = version_label(version, build)
         self.label = QLabel()
+        self.indicator = ActivityIndicator()
+        self.indicator.setFixedWidth(64)
         self.button = QPushButton("Rechercher une mise à jour")
         layout = QHBoxLayout(self)
         layout.addWidget(QLabel(self.installed))
         layout.addWidget(self.label)
+        layout.addWidget(self.indicator)
         layout.addWidget(self.button)
         self.button.clicked.connect(self.activate)
         window.installEventFilter(self)
@@ -130,6 +133,7 @@ class UpdatePanel(QWidget):
         )
         self.worker.finished.connect(self.finished)
         self.button.setText("Annuler")
+        self.indicator.set_activity(self.label.text())
         self.worker.start()
 
     def confirm_update(self, release: Release) -> bool:
@@ -165,6 +169,7 @@ class UpdatePanel(QWidget):
         if worker is None:
             return
         self.worker = None
+        self.indicator.set_activity()
         worker.deleteLater()
         self.button.setEnabled(True)
         if worker.cancel.is_set():

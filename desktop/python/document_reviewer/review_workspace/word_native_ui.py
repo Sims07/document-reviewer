@@ -11,7 +11,14 @@ from PySide6.QtCore import QObject, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QWindow
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
-from ..design_system import CompactToolbar, ReviewFeedback, ToolbarGlyph, VisualState, status
+from ..design_system import (
+    ActivityIndicator,
+    CompactToolbar,
+    ReviewFeedback,
+    ToolbarGlyph,
+    VisualState,
+    status,
+)
 from ..diagnostics import record_handled_exception
 from .word_lifecycle import WordSaveCloseResult, save_and_close_word
 
@@ -104,6 +111,8 @@ class NativeWordPane(QWidget):
         layout.setSpacing(3)
         layout.addWidget(self.toolbar)
         layout.addWidget(self.message)
+        self.opening_indicator = ActivityIndicator()
+        layout.addWidget(self.opening_indicator)
         self.host = QWidget()
         self.host_layout = QVBoxLayout(self.host)
         self.host_layout.setContentsMargins(0, 0, 0, 0)
@@ -154,6 +163,7 @@ class NativeWordPane(QWidget):
         except pywintypes.error:
             return False
         self.path = path
+        self.opening_indicator.set_activity("Rattachement de Word Desktop…")
         self.timer.start()
         self.attach(handle)
         return True
@@ -293,6 +303,7 @@ class NativeWordPane(QWidget):
         self.open_paused_at = None
         self.deadline = time.monotonic() + 60
         status(self.message, "Ouverture de Word Desktop…")
+        self.opening_indicator.set_activity(self.message.text())
         self.timer.start()
 
     def poll(self) -> None:
@@ -357,6 +368,7 @@ class NativeWordPane(QWidget):
         except (pywintypes.error, RuntimeError) as error:
             record_handled_exception(error, "word_open")
             if self.handle is not None and not self.detach():
+                self.opening_indicator.set_activity()
                 self.detach_action.setEnabled(True)
                 status(self.message, "Intégration incertaine. Détachez Word.", "error")
             else:
@@ -368,11 +380,13 @@ class NativeWordPane(QWidget):
         import win32gui
 
         if self.handle is None:
+            self.opening_indicator.set_activity()
             return
         try:
             if win32gui.IsChild(int(self.host.winId()), self.handle) or (
                 win32gui.GetAncestor(self.handle, win32con.GA_ROOT) == int(self.window().winId())
             ):
+                self.opening_indicator.set_activity()
                 self.toolbar.set_badge("Original", VisualState.SUCCESS)
                 status(self.message, "Word natif — DAL original.", "success")
                 return
@@ -381,6 +395,7 @@ class NativeWordPane(QWidget):
         if time.monotonic() < self.confirm_deadline:
             QTimer.singleShot(250, self.confirm)
         else:
+            self.opening_indicator.set_activity()
             status(
                 self.message,
                 "Word détecté. Si la fenêtre reste séparée, détachez-la puis réessayez.",
@@ -466,6 +481,7 @@ class NativeWordPane(QWidget):
 
     def clear_container(self) -> None:
         self.timer.stop()
+        self.opening_indicator.set_activity()
         self.toolbar.set_badge("")
         if self.container is not None:
             self.host_layout.removeWidget(self.container)
@@ -481,5 +497,6 @@ class NativeWordPane(QWidget):
 
     def fail(self, message: str) -> None:
         self.timer.stop()
+        self.opening_indicator.set_activity()
         status(self.message, message, "error")
         self.reopen_action.setEnabled(not self.busy() and not self.save_in_progress)
