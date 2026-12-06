@@ -2,7 +2,7 @@ from pathlib import Path
 from uuid import UUID
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QHeaderView
+from PySide6.QtWidgets import QFileDialog, QHeaderView, QInputDialog
 
 from document_reviewer.design_system import VisualState
 from document_reviewer.review_campaign.adapters import LocalDocumentInspector, SQLiteCampaignStore
@@ -118,3 +118,32 @@ def test_dashboard_statuses_remain_accessible_when_filtered(qtbot, tmp_path: Pat
     assert home.table.rowCount() == 0
     assert home.empty_state.isVisible()
     assert "Aucun DAL" in home.empty_state.text()
+
+
+def test_import_directory_runs_with_progress_and_refreshes_table(qtbot, tmp_path, monkeypatch):
+    service = CampaignService(
+        SQLiteCampaignStore(tmp_path / "reviews.sqlite3"), References(), LocalDocumentInspector()
+    )
+    product = service.create_product("Produit synthétique")
+    version = service.create_version(product.product_id, "v1")
+    campaign = service.create_campaign(version.version_id, "Campagne synthétique")
+    directory = tmp_path / "documents"
+    directory.mkdir()
+    synthetic_docx(directory / "DAL-A.docx")
+    (directory / "ignoré.txt").write_text("Texte synthétique", encoding="utf-8")
+    home = CampaignHome(service)
+    qtbot.addWidget(home)
+    home.show()
+    home.refresh_products()
+    assert home.current_campaign == campaign.campaign_id
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda *args: str(directory))
+    monkeypatch.setattr(QInputDialog, "getText", lambda *args: ("v3", True))
+
+    home.import_directory()
+    assert home.operations.cover.isVisible()
+    assert home.operations.cover.title.text() == "Import des DAL"
+    qtbot.waitUntil(lambda: home.operations.job is None)
+    assert not home.operations.cover.isVisible()
+    assert home.table.rowCount() == 1
+    assert home.table.item(0, 1).text() == "v3"
+    assert home.message.property("state") == "success"

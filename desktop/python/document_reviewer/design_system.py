@@ -7,16 +7,21 @@ from functools import lru_cache
 from PySide6.QtCore import (
     QBuffer,
     QByteArray,
+    QEvent,
     QIODevice,
     QModelIndex,
+    QObject,
     QPersistentModelIndex,
+    QPoint,
     QPointF,
+    QRect,
     QRectF,
     QSize,
     Qt,
 )
 from PySide6.QtGui import (
     QAction,
+    QCloseEvent,
     QColor,
     QFont,
     QIcon,
@@ -32,6 +37,7 @@ from PySide6.QtGui import (
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
     QApplication,
+    QDialog,
     QFrame,
     QHBoxLayout,
     QHeaderView,
@@ -40,6 +46,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QMenu,
+    QProgressBar,
     QPushButton,
     QSizePolicy,
     QSplitter,
@@ -140,6 +147,11 @@ QToolButton[reviewAccent="true"] {
     background: #e3edff; color: #184581; font-weight: bold; padding: 2px 7px;
 }
 QToolButton[reviewAccent="true"]:hover { background: #d3e2f9; }
+QDialog[operationCover="true"] { background: #f5f7fa; }
+QProgressBar[activityIndicator="true"] {
+    background: #e5ecf6; border: 0; border-radius: 4px; min-height: 7px; max-height: 7px;
+}
+QProgressBar[activityIndicator="true"]::chunk { background: #2459a6; border-radius: 4px; }
 QLabel[reviewFeedback="true"] { color: #475b73; background: #f1f5fa; padding: 3px 8px; }
 QLabel[reviewFeedback="true"][state="error"] { color: #8b3229; background: #fce9e5; }
 QLabel[reviewFeedback="true"][state="success"] { color: #125b40; background: #e0f3e8; }
@@ -753,3 +765,84 @@ class CompactToolbar(QWidget):
                 self.menu.addAction(action)
         if self.hide_empty_menu:
             self.more.setVisible(not self.menu.isEmpty())
+
+
+class ActivityIndicator(QProgressBar):
+    """Indeterminate progress: visible only while its operation is pending."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setProperty("activityIndicator", True)
+        self.setRange(0, 0)
+        self.setTextVisible(False)
+        self.hide()
+
+    def set_activity(self, text: str = "") -> None:
+        self.setAccessibleName(text)
+        self.setVisible(bool(text))
+
+
+class OperationCover(QDialog):
+    """Window-local progress cover above native child windows such as embedded Word."""
+
+    def __init__(self, owner: QWidget) -> None:
+        # A regular QWidget overlay cannot cover a createWindowContainer() sibling.
+        super().__init__(owner, Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
+        self.owner = owner
+        self.setProperty("operationCover", True)
+        self.setWindowModality(Qt.WindowModality.WindowModal)
+        self.title = heading("")
+        self.title.setWordWrap(True)
+        self.title.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.detail = dashboard_hint()
+        self.detail.setWordWrap(True)
+        self.indicator = ActivityIndicator()
+        card = dashboard_surface()
+        card.setMaximumWidth(420)
+        panel = QVBoxLayout(card)
+        panel.setContentsMargins(24, 20, 24, 20)
+        panel.setSpacing(10)
+        panel.addWidget(self.title)
+        panel.addWidget(self.detail)
+        panel.addWidget(self.indicator)
+        layout = QVBoxLayout(self)
+        layout.addWidget(card, alignment=Qt.AlignmentFlag.AlignCenter)
+        owner.installEventFilter(self)
+
+    def start(self, title: str, detail: str) -> None:
+        self.setWindowTitle(title)
+        self.setAccessibleName(title)
+        self.title.setText(title)
+        self.set_detail(detail)
+        self.indicator.set_activity(title)
+        self._place()
+        self.show()
+        self.raise_()
+        self.title.setFocus()
+
+    def set_detail(self, detail: str) -> None:
+        self.detail.setText(detail)
+        self.title.setAccessibleDescription(detail)
+
+    def end(self) -> None:
+        self.hide()
+        self.indicator.set_activity()
+
+    def reject(self) -> None:
+        # The operation owns the lifetime; Escape cannot dismiss the cover.
+        return
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        event.ignore()
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if (
+            watched is self.owner
+            and self.isVisible()
+            and event.type() in (QEvent.Type.Move, QEvent.Type.Resize)
+        ):
+            self._place()
+        return super().eventFilter(watched, event)
+
+    def _place(self) -> None:
+        self.setGeometry(QRect(self.owner.mapToGlobal(QPoint()), self.owner.size()))

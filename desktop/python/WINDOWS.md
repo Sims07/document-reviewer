@@ -41,6 +41,9 @@ Si Word affiche un dialogue ou refuse l’enregistrement, traitez le message dan
 Les autres documents restent intacts et une mise à jour préparée reste disponible.
 Réduire la fenêtre, en revanche, ne déclenche aucun enregistrement automatique.
 
+Vérifier que l’écran d’attente couvre le panneau Word jusqu’au changement de vue,
+qu’il disparaît en cas de refus et qu’un DAL déjà fermé ne déclenche pas d’écran d’attente.
+
 Le DAL ouvre ses deux références lors de la reprise de la relecture. L’icône de lien dans chaque panneau ouvre l’adresse ; les commandes précédentes, suivantes et de zoom sont dans le menu « ⋯ ». Les badges reflètent l’état du lien enregistré. Le menu « ⋯ », puis « Paramètres avancés · Accès au référentiel », permet de revoir les sites approuvés. En cas de session expirée, terminez la connexion puis utilisez « Revenir à la page associée ». En cas d’échec de restauration, vérifiez l’accès et réessayez. La référence enregistrée reste disponible.
 
 **Réduire Document Reviewer avec Word ouvert.** Word est détaché avant la réduction et reste ouvert sur le DAL original. Rien n’est fermé ni enregistré à votre place. Au retour, choisissez **Rouvrir dans Word** dans les actions du panneau Word pour réintégrer la fenêtre si elle correspond toujours au même document. Si le détachement est refusé, la réduction est annulée : détachez Word avant de réessayer.

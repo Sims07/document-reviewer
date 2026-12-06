@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 
 from ..design_system import (
     CompactToolbar,
+    OperationCover,
     ReadingList,
     ReviewFeedback,
     ToolbarGlyph,
@@ -31,6 +32,7 @@ from ..design_system import (
     primary_button,
     status,
 )
+from ..operation_ui import OperationRunner
 from ..review_campaign.api import CampaignId, DalId
 from ..review_workspace.api import DocumentRevisionId
 from .application import (
@@ -174,10 +176,12 @@ class ReviewFindingsPanel(QWidget):
         selected_anchor: Callable[[], DocumentAnchor | None],
         navigate: Callable[[DocumentAnchor], bool] | None,
         source_path: Callable[[], Path | None],
+        operations: OperationRunner | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self.service = service
+        self.operations = operations or OperationRunner(OperationCover(self))
         self.writer = writer
         self.campaign_id = campaign_id
         self.dal_id = dal_id
@@ -676,20 +680,31 @@ class ReviewFindingsPanel(QWidget):
             if answer != QMessageBox.StandardButton.Yes:
                 return
             overwrite = True
-        try:
-            self.service.export_dal(
-                campaign_id=self.campaign_id,
-                dal_id=self.dal_id,
+        service, writer = self.service, self.writer
+        campaign_id, dal_id = self.campaign_id, self.dal_id
+        bo_fo = self.bo_fo_override
+        version = self.version_override.strip() or None
+
+        def write_fdl() -> Path:
+            return service.export_dal(
+                campaign_id=campaign_id,
+                dal_id=dal_id,
                 source_filename=source_filename,
                 destination=destination,
-                writer=self.writer,
+                writer=writer,
                 overwrite=overwrite,
-                bo_fo_override=self.bo_fo_override,
-                version_override=self.version_override.strip() or None,
+                bo_fo_override=bo_fo,
+                version_override=version,
             )
-            status(self.status, "Fiche de lecture générée et vérifiée.", "success")
-        except (OSError, ValueError, PersistenceError) as error:
-            status(self.status, f"La fiche de lecture n’a pas pu être créée : {error}", "error")
+
+        self.operations.run(
+            "Export de la fiche de lecture",
+            write_fdl,
+            lambda _: status(self.status, "Fiche de lecture générée et vérifiée.", "success"),
+            lambda: status(
+                self.status, "Export impossible. Vérifiez le fichier de destination.", "error"
+            ),
+        )
 
     def _selected_finding(self) -> ReviewFinding | None:
         items = self.list.selectedItems()

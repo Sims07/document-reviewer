@@ -333,6 +333,9 @@ def test_profile_and_single_dal_export_actions(qtbot, tmp_path: Path, monkeypatc
     assert panel.export_button.geometry().right() < panel.width()
     assert panel.export_button.width() >= panel.export_button.sizeHint().width()
     qtbot.mouseClick(panel.export_button, Qt.MouseButton.LeftButton)
+    assert panel.operations.cover.isVisible()
+    qtbot.waitUntil(lambda: panel.operations.job is None)
+    assert not panel.operations.cover.isVisible()
     assert destination.exists()
     from openpyxl import load_workbook
 

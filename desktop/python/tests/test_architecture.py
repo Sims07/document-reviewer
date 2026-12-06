@@ -39,6 +39,7 @@ ROOT_LAYERS = {
     "__main__",
     "shell",
     "design_system",
+    "operation_ui",
     "__init__",
     "review_layout",
     "workspace_preferences",
@@ -48,6 +49,7 @@ ROOT_LAYERS = {
 ROOT_DEPENDENCIES = {
     "review_layout": {"workspace_preferences"},
     "workspace_preferences": set(),
+    "operation_ui": set(),
 }
 
 
@@ -107,8 +109,13 @@ def test_python_boundaries() -> None:
                     continue
                 if layer == "desktop_shortcut":
                     raise AssertionError("L’adaptateur Bureau ne dépend pas des contextes métier")
+                if target_parts[-1] == "operation_ui":
+                    assert layer == "ui"
+                    continue
                 if target_parts[-1] == "diagnostics":
-                    assert layer in {"word_native_ui", "word_lifecycle"} or parts[1:] == [
+                    assert layer in {"word_native_ui", "word_lifecycle", "operation_ui"} or parts[
+                        1:
+                    ] == [
                         "updates",
                         "ui",
                     ]

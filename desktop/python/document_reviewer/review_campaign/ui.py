@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 
 from ..design_system import (
     DocumentTable,
+    OperationCover,
     StatusMetric,
     VisualState,
     dashboard_hint,
@@ -34,6 +35,7 @@ from ..design_system import (
     set_cell_state,
     status,
 )
+from ..operation_ui import OperationRunner
 from .api import CampaignId, DalId, ProductId, ProductVersionId, ReviewStatus
 from .application import CampaignService
 
@@ -53,9 +55,12 @@ class CampaignHome(QWidget):
         self,
         service: CampaignService,
         count_findings: Callable[[CampaignId, DalId], int | None] | None = None,
+        *,
+        operations: OperationRunner | None = None,
     ) -> None:
         super().__init__()
         self.service = service
+        self.operations = operations or OperationRunner(OperationCover(self))
         self.count_findings = count_findings
         self.current_campaign: CampaignId | None = None
         self.rows: dict[int, UUID] = {}
@@ -299,7 +304,7 @@ class CampaignHome(QWidget):
             self, "Importer des DAL", filter="Documents Word (*.docx)"
         )
         if names:
-            self._import([Path(name) for name in names])
+            self._import(lambda: [Path(name) for name in names])
 
     def import_directory(self) -> None:
         if self.current_campaign is None:
@@ -307,10 +312,11 @@ class CampaignHome(QWidget):
             return
         directory = QFileDialog.getExistingDirectory(self, "Importer un dossier de DAL")
         if directory:
-            paths = sorted(
-                path for path in Path(directory).rglob("*") if path.suffix.lower() == ".docx"
+            self._import(
+                lambda: sorted(
+                    path for path in Path(directory).rglob("*") if path.suffix.lower() == ".docx"
+                )
             )
-            self._import(paths)
 
     def manage_selected(self) -> None:
         targets = ["Produit"]
@@ -365,7 +371,7 @@ class CampaignHome(QWidget):
         except (ValueError, RuntimeError) as error:
             self._error(str(error))
 
-    def _import(self, paths: list[Path]) -> None:
+    def _import(self, select_paths: Callable[[], list[Path]]) -> None:
         campaign_id = self.current_campaign
         if campaign_id is None:
             self._error("Sélectionnez ou créez une campagne.")
@@ -375,16 +381,27 @@ class CampaignHome(QWidget):
         )
         if not accepted:
             return
-        try:
-            items = self.service.import_documents(campaign_id, paths, version)
+        service = self.service
+
+        def import_batch() -> tuple[int, int]:
+            paths = select_paths()
+            imported = len(service.import_documents(campaign_id, paths, version))
+            return imported, len(paths) - imported
+
+        def display_result(result: tuple[int, int]) -> None:
+            imported, duplicates = result
             self.refresh_table()
-            duplicates = len(paths) - len(items)
-            message = f"{len(items)} DAL importé(s)."
+            message = f"{imported} DAL importé(s)."
             if duplicates:
                 message += f" {duplicates} doublon(s) de la campagne ignoré(s)."
             status(self.message, message, "success")
-        except (ValueError, OSError) as error:
-            self._error(str(error))
+
+        self.operations.run(
+            "Import des DAL",
+            import_batch,
+            display_result,
+            lambda: self._error("Import impossible. Vérifiez que les fichiers Word sont lisibles."),
+        )
 
     def refresh_table(self, *_: object) -> None:
         campaign_id = self._selected_id(self.campaign)
