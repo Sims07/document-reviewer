@@ -19,7 +19,9 @@ LOG = logging.getLogger("document_reviewer.diagnostics")
 _EVENT = re.compile(
     r"(?:session_started|session_closed|previous_session_interrupted|python_exception|"
     r"word_detached_for_minimize|word_minimize_blocked|word_minimize_hook_unavailable|"
-    r"window_(?:minimized|restored|close_accepted) word=(?:attached|opening|inactive)|"
+    r"word_native_(?:window_lost|container_released|release_notified)|"
+    r"window_(?:minimized|restored|close_requested|close_accepted) "
+    r"word=(?:attached|opening|inactive)|"
     r"web_js_warning|web_js_error|preview_js_warning|preview_js_error|"
     r"(?:web|preview)_renderer_exit reason=[0-9]+ code=-?[0-9]+)"
 )

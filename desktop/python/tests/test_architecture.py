@@ -31,7 +31,7 @@ LAYERS = {
     "document_ui": {"application", "domain", "ports", "local_file", "design_system", "api"},
     "pdf_ui": {"domain", "ports", "docx_ui", "api"},
     "docx_ui": {"ports"},
-    "word_comments": {"domain"},
+    "word_comments": {"domain", "ports"},
     "word_native_ui": {"design_system", "word_lifecycle"},
     "word_lifecycle": set(),
 }

@@ -178,3 +178,31 @@ def test_visible_word_check_distinguishes_closed_from_unavailable(qtbot, monkeyp
 
     monkeypatch.setattr(pane, "windows", unavailable)
     assert pane.visible_word_open() is None
+
+
+def test_external_word_close_releases_only_word(qtbot, monkeypatch, caplog):
+    import logging
+    import sys
+    from types import SimpleNamespace
+
+    from PySide6.QtWidgets import QVBoxLayout, QWidget
+
+    window = QWidget()
+    qtbot.addWidget(window)
+    layout = QVBoxLayout(window)
+    pane = NativeWordPane(lambda: None, lambda: None)
+    layout.addWidget(pane)
+    pane.handle = 42
+    window.show()
+    monkeypatch.setitem(sys.modules, "win32gui", SimpleNamespace(IsWindow=lambda _handle: False))
+    with caplog.at_level(logging.INFO, logger="document_reviewer.diagnostics"):
+        with qtbot.waitSignal(pane.released, timeout=1000):
+            pane.poll()
+    assert window.isVisible()
+    assert not pane.attached()
+    assert pane.reopen_action.isEnabled()
+    assert caplog.messages[-3:] == [
+        "word_native_window_lost",
+        "word_native_container_released",
+        "word_native_release_notified",
+    ]

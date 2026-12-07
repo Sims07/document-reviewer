@@ -1,12 +1,13 @@
 """Read saved Word comments locally, without executing Word or loading external resources."""
 
 import re
-from datetime import datetime
+from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 from xml.etree.ElementTree import Element, ParseError
 from zipfile import BadZipFile, ZipFile
+from zlib import error as CompressionError
 
 from defusedxml.common import DefusedXmlException
 from defusedxml.ElementTree import fromstring
@@ -21,22 +22,20 @@ from ..domain import (
     Reviewer,
     ReviewFinding,
 )
+from ..ports import WordCommentsError, WordCommentsErrorCode
 
 _NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+_DATE_UTC = "{http://schemas.microsoft.com/office/word/2023/wordml/word16du}dateUtc"
 _MAX_PACKAGE = 64 * 1024 * 1024
 _MAX_PART = 16 * 1024 * 1024
 _PRIORITY = re.compile(r"#\s*([0-9])\b")
-
-
-class WordCommentsError(OSError):
-    """The saved document could not be read completely."""
 
 
 def _xml(archive: ZipFile, name: str) -> Element:
     with archive.open(name) as part:
         content = part.read(_MAX_PART + 1)
     if len(content) > _MAX_PART:
-        raise WordCommentsError("Composant Word trop volumineux.")
+        raise WordCommentsError(WordCommentsErrorCode.SIZE)
     return fromstring(content, forbid_dtd=True)
 
 
@@ -89,6 +88,23 @@ def _ranges(document: Element) -> tuple[str, dict[str, int], dict[str, int]]:
     return "".join(chunks), starts, ends
 
 
+def _timestamp(comment: Element) -> datetime | None:
+    # Preserve the report's existing calendar date when Word writes both attributes.
+    for key in (f"{_NS}date", _DATE_UTC):
+        value = comment.get(key)
+        if value is None or "T" not in value:
+            continue
+        try:
+            timestamp = datetime.fromisoformat(value)
+        except ValueError:
+            continue
+        if key == _DATE_UTC and timestamp.utcoffset() is None:
+            # This Microsoft extension is defined to be in UTC.
+            return timestamp.replace(tzinfo=UTC)
+        return timestamp
+    return None
+
+
 def read_word_comments(
     path: Path, campaign_id: CampaignId, dal_id: DalId, revision_id: DocumentRevisionId
 ) -> list[ReviewFinding]:
@@ -97,30 +113,31 @@ def read_word_comments(
         with path.open("rb") as stream:
             data = stream.read(_MAX_PACKAGE + 1)
         if len(data) > _MAX_PACKAGE:
-            raise WordCommentsError("Document Word trop volumineux.")
+            raise WordCommentsError(WordCommentsErrorCode.SIZE)
         with ZipFile(BytesIO(data)) as archive:
             names = archive.namelist()
             if len(names) != len(set(names)) or len(names) > 10_000:
-                raise WordCommentsError("Archive Word invalide.")
+                raise WordCommentsError(WordCommentsErrorCode.PACKAGE)
             document = _xml(archive, "word/document.xml")
+            if document.tag != f"{_NS}document":
+                raise WordCommentsError(WordCommentsErrorCode.FORMAT)
             if "word/comments.xml" not in names:
                 if any(node.tag == f"{_NS}commentReference" for node in document.iter()):
-                    raise WordCommentsError("Partie des commentaires Word absente.")
+                    raise WordCommentsError(WordCommentsErrorCode.FORMAT)
                 return []
             comments = _xml(archive, "word/comments.xml")
             if comments.tag != f"{_NS}comments":
-                raise WordCommentsError("Format des commentaires Word non pris en charge.")
+                raise WordCommentsError(WordCommentsErrorCode.FORMAT)
         body, starts, ends = _ranges(document)
         result: list[ReviewFinding] = []
         seen: set[str] = set()
         for comment in comments.findall(f"{_NS}comment"):
             identifier = comment.get(f"{_NS}id")
             author = comment.get(f"{_NS}author")
-            date = comment.get(f"{_NS}date")
-            if identifier is None or identifier in seen or author is None or date is None:
-                raise WordCommentsError("Identité ou métadonnées de commentaire Word incomplètes.")
+            if not identifier or identifier in seen or not author or not author.strip():
+                raise WordCommentsError(WordCommentsErrorCode.METADATA)
             seen.add(identifier)
-            timestamp = datetime.fromisoformat(date)
+            timestamp = _timestamp(comment)
             raw = _comment_body(comment)
             text, priority = _comment_text(raw)
             start, end = starts.get(identifier), ends.get(identifier)
@@ -162,15 +179,11 @@ def read_word_comments(
         return result
     except WordCommentsError:
         raise
-    except (
-        OSError,
-        KeyError,
-        BadZipFile,
-        ParseError,
-        DefusedXmlException,
-        ValueError,
-        RuntimeError,
-    ) as error:
-        raise WordCommentsError(
-            "Commentaires Word illisibles. Enregistrez puis fermez Word et réessayez."
-        ) from error
+    except OSError as error:
+        raise WordCommentsError(WordCommentsErrorCode.ACCESS) from error
+    except (BadZipFile, CompressionError, RuntimeError) as error:
+        raise WordCommentsError(WordCommentsErrorCode.PACKAGE) from error
+    except (KeyError, ParseError, DefusedXmlException) as error:
+        raise WordCommentsError(WordCommentsErrorCode.FORMAT) from error
+    except ValueError as error:
+        raise WordCommentsError(WordCommentsErrorCode.METADATA) from error

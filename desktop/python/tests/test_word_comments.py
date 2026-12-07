@@ -9,18 +9,20 @@ from openpyxl import load_workbook
 from document_reviewer.review_campaign.api import CampaignId, DalId
 from document_reviewer.review_findings.adapters.excel_exporter import OpenpyxlReadingSheetWriter
 from document_reviewer.review_findings.adapters.sqlite_store import SQLiteFindingStore
-from document_reviewer.review_findings.adapters.word_comments import (
-    WordCommentsError,
-    read_word_comments,
-)
+from document_reviewer.review_findings.adapters.word_comments import read_word_comments
 from document_reviewer.review_findings.application import ReviewFindings
 from document_reviewer.review_findings.domain import FindingOrigin, FindingPriority, ReviewFinding
+from document_reviewer.review_findings.ports import WordCommentsError, WordCommentsErrorCode
 from document_reviewer.review_workspace.api import DocumentRevisionId
 
 NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 
 
-def write_copy(path: Path, text: str | None) -> None:
+DATE_UTC_NS = "http://schemas.microsoft.com/office/word/2023/wordml/word16du"
+LEGACY_TIME = "w:date='2026-12-04T08:00:00Z'"
+
+
+def write_copy(path: Path, text: str | None, *, date: str = LEGACY_TIME) -> None:
     marker_start = "<w:commentRangeStart w:id='7'/>" if text is not None else ""
     marker_end = "<w:commentRangeEnd w:id='7'/>" if text is not None else ""
     body = f"<w:p>{marker_start}<w:r><w:t>Passage</w:t></w:r>{marker_end}</w:p>"
@@ -29,9 +31,11 @@ def write_copy(path: Path, text: str | None) -> None:
         archive.writestr("word/document.xml", document)
         if text is not None:
             content = f"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>"
-            metadata = "w:id='7' w:author='Alice' w:date='2026-12-04T08:00:00Z'"
+            metadata = f"w:id='7' w:author='Alice' {date}"
             comment = f"<w:comment {metadata}>{content}</w:comment>"
-            comments = f"<w:comments xmlns:w='{NS}'>{comment}</w:comments>"
+            comments = (
+                f"<w:comments xmlns:w='{NS}' xmlns:w16du='{DATE_UTC_NS}'>{comment}</w:comments>"
+            )
             archive.writestr("word/comments.xml", comments)
 
 
@@ -93,8 +97,9 @@ def test_corrupt_word_copy_does_not_export_empty_report(tmp_path: Path) -> None:
     campaign = CampaignId(uuid4())
     dal = DalId(uuid4())
     revision = DocumentRevisionId(uuid4())
-    with pytest.raises(WordCommentsError):
+    with pytest.raises(WordCommentsError) as failure:
         read_word_comments(path, campaign, dal, revision)
+    assert failure.value.code is WordCommentsErrorCode.PACKAGE
 
 
 def test_campaign_export_preflight_prevents_partial_report(tmp_path: Path) -> None:
@@ -121,3 +126,62 @@ def test_campaign_export_preflight_prevents_partial_report(tmp_path: Path) -> No
             writer=OpenpyxlReadingSheetWriter(),
         )
     assert not list(destination.glob("*.xlsx"))
+
+
+@pytest.mark.parametrize(
+    ("date", "expected"),
+    [
+        ("", None),
+        ("w:date='date inconnue'", None),
+        ("w:date='2026-12-04T08:00:00'", datetime(2026, 12, 4, 8)),
+        ("w16du:dateUtc='2026-12-04T08:00:00Z'", datetime(2026, 12, 4, 8, tzinfo=UTC)),
+    ],
+)
+def test_word_reads_a_saved_comment_without_a_legacy_timestamp(tmp_path, date, expected):
+    path = tmp_path / "synthetic.docx"
+    write_copy(path, "Nouvelle remarque enregistrée", date=date)
+    findings = read_word_comments(
+        path, CampaignId(uuid4()), DalId(uuid4()), DocumentRevisionId(uuid4())
+    )
+    assert len(findings) == 1
+    assert findings[0].text == "Nouvelle remarque enregistrée"
+    assert findings[0].created_at == expected
+    assert findings[0].modified_at == expected
+
+
+def test_missing_comment_timestamp_exports_a_blank_date_not_an_invented_date(tmp_path):
+    campaign, dal = CampaignId(uuid4()), DalId(uuid4())
+    revision = DocumentRevisionId(uuid4())
+    path = tmp_path / "synthetic.docx"
+    write_copy(path, "Commentaire sans date", date="")
+    store = SQLiteFindingStore(tmp_path / "review.db")
+    service = ReviewFindings(
+        store,
+        store,
+        lambda: datetime.now(UTC),
+        lambda c, d: read_word_comments(path, c, d, revision),
+    )
+    target = tmp_path / "reading-sheet.xlsx"
+    service.export_dal(
+        campaign_id=campaign,
+        dal_id=dal,
+        source_filename="DAL_V1.docx",
+        destination=target,
+        writer=OpenpyxlReadingSheetWriter(),
+    )
+    report = load_workbook(target, read_only=True)
+    try:
+        assert report["Detail"].cell(row=2, column=3).value is None
+        assert report["Detail"].cell(row=2, column=10).value == "Commentaire sans date"
+    finally:
+        report.close()
+
+
+def test_reader_reports_inaccessible_file_without_revealing_the_path(tmp_path):
+    missing = tmp_path / "private-path-sentinel.docx"
+    with pytest.raises(WordCommentsError) as failure:
+        read_word_comments(
+            missing, CampaignId(uuid4()), DalId(uuid4()), DocumentRevisionId(uuid4())
+        )
+    assert failure.value.code is WordCommentsErrorCode.ACCESS
+    assert "private-path-sentinel" not in str(failure.value)

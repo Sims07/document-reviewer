@@ -723,6 +723,7 @@ class Workspace(QMainWindow):
             navigate=None,
             source_path=lambda: path,
             navigate_word=self._navigate_word_finding,
+            refresh_document_revision=self._refresh_current_revision,
             operations=self.operations,
         )
         dock = QDockWidget("Remarques", self)
@@ -908,6 +909,7 @@ class Workspace(QMainWindow):
         super().changeEvent(event)
 
     def closeEvent(self, event: QCloseEvent) -> None:
+        LOG.info("window_close_requested word=%s", self._logged_word_state())
         try:
             target = self._word_exit_target()
         except (OSError, ValueError) as error:

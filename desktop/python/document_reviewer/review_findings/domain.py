@@ -116,8 +116,8 @@ class ReviewFinding:
     dal_id: DalId
     revision_id: DocumentRevisionId
     reviewer: Reviewer
-    created_at: datetime
-    modified_at: datetime
+    created_at: datetime | None
+    modified_at: datetime | None
     priority: FindingPriority | None
     jira_reference: str | None
     anchor: DocumentAnchor | None
@@ -128,10 +128,18 @@ class ReviewFinding:
     def __post_init__(self) -> None:
         if self.anchor is not None and self.anchor.revision_id != self.revision_id:
             raise ValueError("Finding and anchor must reference the same document revision")
-        if self.modified_at < self.created_at:
-            raise ValueError("Modification date cannot precede creation date")
-        if self.created_at.tzinfo is None or self.modified_at.tzinfo is None:
-            raise ValueError("Finding timestamps must include a timezone")
+        created, modified = self.created_at, self.modified_at
+        if created is None or modified is None:
+            if self.origin is not FindingOrigin.WORD or created is not None or modified is not None:
+                raise ValueError("Finding timestamps are required")
+        else:
+            has_zone = created.utcoffset() is not None
+            if has_zone != (modified.utcoffset() is not None) or (
+                self.origin is FindingOrigin.MANUAL and not has_zone
+            ):
+                raise ValueError("Finding timestamps must agree on timezone awareness")
+            if modified < created:
+                raise ValueError("Modification date cannot precede creation date")
         if self.priority is not None and not isinstance(self.priority, FindingPriority):
             raise ValueError("Priority must be one of P0 to P9")
         if not self.text.strip():
@@ -213,6 +221,6 @@ def export_order(finding: ReviewFinding) -> tuple[int, int, str, str]:
     return (
         page if page is not None else 2**31,
         position,
-        finding.created_at.isoformat(),
+        finding.created_at.isoformat() if finding.created_at is not None else "\uffff",
         str(finding.id),
     )

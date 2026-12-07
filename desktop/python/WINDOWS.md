@@ -154,3 +154,8 @@ identifié sans ambiguïté, Word sélectionne et affiche le passage annoté, sa
 document. Après une modification dans Word, utilisez **Ctrl+S** puis **Actualiser les
 commentaires Word**. Les remarques locales sans lien Word, commentaires sans extrait et
 correspondances ambiguës ne provoquent aucun déplacement.
+
+Les commentaires Word enregistrés restent lisibles si Word n’a pas renseigné leur date.
+La fiche Excel laisse alors la date vide. Si le DOCX ne peut pas être lu entièrement, le
+panneau indique le type d’échec et un code `DOCX-…` que vous pouvez transmettre seul.
+L’export ne reprend pas une liste de commentaires incomplète.

@@ -48,7 +48,27 @@ from .domain import (
     ReviewFinding,
     export_order,
 )
-from .ports import ExportWriter, PersistenceError, ReviewFindingService
+from .ports import (
+    ExportWriter,
+    PersistenceError,
+    ReviewFindingService,
+    WordCommentsError,
+    WordCommentsErrorCode,
+)
+
+_WORD_READ_HELP = {
+    WordCommentsErrorCode.ACCESS: (
+        "Fichier Word inaccessible. Attendez la fin de l’enregistrement puis actualisez. "
+        "Vérifiez que le DAL est accessible sur ce poste."
+    ),
+    WordCommentsErrorCode.SIZE: "Document ou composant Word trop volumineux pour la lecture.",
+    WordCommentsErrorCode.PACKAGE: (
+        "Le fichier ne peut pas être lu comme un DOCX complet. "
+        "Attendez la fin de l’enregistrement puis actualisez."
+    ),
+    WordCommentsErrorCode.FORMAT: "Structure des commentaires Word non reconnue ou incomplète.",
+    WordCommentsErrorCode.METADATA: "Identité ou contenu d’un commentaire Word non reconnu.",
+}
 
 
 class FindingEditorDialog(QDialog):
@@ -177,6 +197,7 @@ class ReviewFindingsPanel(QWidget):
         navigate: Callable[[DocumentAnchor], bool] | None,
         source_path: Callable[[], Path | None],
         navigate_word: Callable[[ReviewFinding, Callable[[str], None]], None] | None = None,
+        refresh_document_revision: Callable[[], bool] | None = None,
         operations: OperationRunner | None = None,
         parent: QWidget | None = None,
     ) -> None:
@@ -190,8 +211,10 @@ class ReviewFindingsPanel(QWidget):
         self.selected_anchor = selected_anchor
         self.navigate = navigate
         self.navigate_word = navigate_word
+        self.refresh_document_revision = refresh_document_revision
         self.source_path = source_path
         self.findings: list[ReviewFinding] = []
+        self._read_complete = False
         toolbar = CompactToolbar("", actions_label="Actions des remarques", review=True)
         self.heading = toolbar.title
         self.add_button = toolbar.command(
@@ -282,21 +305,31 @@ class ReviewFindingsPanel(QWidget):
     def refresh(self) -> bool:
         try:
             self.findings = self.service.list_for_dal(self.campaign_id, self.dal_id)
+        except WordCommentsError as error:
+            return self._reading_failed(f"{_WORD_READ_HELP[error.code]} ({error.code})")
         except (PersistenceError, OSError, ValueError):
-            self.heading.setText("Lecture incomplète")
-            self.export_button.setEnabled(False)
-            status(
-                self.status,
-                "Lecture impossible. Enregistrez puis fermez Word, et actualisez les remarques.",
-                "error",
-            )
-            return False
+            return self._reading_failed("Lecture impossible. Actualisez les remarques.")
+        self._read_complete = True
         self.export_button.setEnabled(True)
         self.refresh_table()
         self.count_changed.emit(len(self.findings))
         return True
 
+    def _reading_failed(self, message: str) -> bool:
+        self._read_complete = False
+        self.heading.setText("Lecture incomplète")
+        self.export_button.setEnabled(False)
+        self._sync_actions()
+        status(self.status, message, "error")
+        return False
+
     def refresh_word_comments(self) -> None:
+        if self.refresh_document_revision is not None and not self.refresh_document_revision():
+            self._reading_failed(
+                "Impossible de relire la version enregistrée du DAL. "
+                "Attendez la fin de l’enregistrement puis actualisez. (DOCX-REVISION)"
+            )
+            return
         if self.refresh():
             count = sum(finding.origin is FindingOrigin.WORD for finding in self.findings)
             status(
@@ -348,12 +381,18 @@ class ReviewFindingsPanel(QWidget):
                 self.list.setCurrentItem(item)
         visible_count = self.list.count()
         filtered = bool(query) or selected_priority is not None
-        self.heading.setText(
-            f"{visible_count} / {len(self.findings)}" if filtered else f"{visible_count} au total"
-        )
-        self.heading.setAccessibleName(
-            f"{visible_count} remarque(s) affichée(s) sur {len(self.findings)}"
-        )
+        if not self._read_complete:
+            self.heading.setText("Lecture incomplète")
+            self.heading.setAccessibleName("Lecture incomplète")
+        else:
+            self.heading.setText(
+                f"{visible_count} / {len(self.findings)}"
+                if filtered
+                else f"{visible_count} au total"
+            )
+            self.heading.setAccessibleName(
+                f"{visible_count} remarque(s) affichée(s) sur {len(self.findings)}"
+            )
         self.empty.setText(
             "Aucune remarque ne correspond aux filtres."
             if filtered
@@ -583,7 +622,8 @@ class ReviewFindingsPanel(QWidget):
 
     def _can_navigate_word(self, finding: ReviewFinding | None) -> bool:
         return bool(
-            self.navigate_word is not None
+            self._read_complete
+            and self.navigate_word is not None
             and finding is not None
             and finding.origin is FindingOrigin.WORD
             and finding.word_body is not None
