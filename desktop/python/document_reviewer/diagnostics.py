@@ -34,6 +34,7 @@ _OPERATIONS = frozenset(
     {
         "application",
         "word_open",
+        "word_navigate",
         "word_poll",
         "word_close",
         "word_detach",

@@ -1,6 +1,6 @@
 """Pure review-finding concepts and export ordering rules."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 from typing import NewType
@@ -123,6 +123,7 @@ class ReviewFinding:
     anchor: DocumentAnchor | None
     text: str
     origin: FindingOrigin = FindingOrigin.MANUAL
+    word_body: str | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if self.anchor is not None and self.anchor.revision_id != self.revision_id:

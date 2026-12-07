@@ -140,3 +140,79 @@ def test_failed_operation_does_not_report_dal_closed(tmp_path: Path, failure: st
     assert not result.closed
     assert result.message and "sensitive" not in result.message and str(path) not in result.message
     assert doc.actions == (["save"] if failure in ("save", "dirty") else ["save", "close"])
+
+
+def _native_comment(
+    *,
+    author="Alice",
+    body="#2 Vérifier ceci\r",
+    excerpt="Passage visé",
+    story=1,
+    actions=None,
+):
+    def select():
+        if actions is not None:
+            actions.append("select")
+
+    return SimpleNamespace(
+        Author=author,
+        Range=SimpleNamespace(Text=body),
+        Scope=SimpleNamespace(Text=excerpt, StoryType=story, Select=select),
+    )
+
+
+def _navigate_native(path, *, comments, actions, current=True, saved=True, document_path=None):
+    from document_reviewer.review_workspace.word_lifecycle import (
+        WordCommentAnchor,
+        _navigate_comment,
+    )
+
+    def scroll(scope, start):
+        assert scope.Text == "Passage visé" and start is True
+        actions.append("scroll")
+
+    document = SimpleNamespace(
+        FullName=str(document_path or path),
+        Saved=saved,
+        Application=SimpleNamespace(BackgroundSavingStatus=0),
+        Comments=SimpleNamespace(Count=len(comments), Item=lambda i: comments[i - 1]),
+    )
+    window = SimpleNamespace(Document=document, ScrollIntoView=scroll)
+    target = SimpleNamespace(is_current=lambda: current, window=lambda: window)
+    anchor = WordCommentAnchor("Alice", "#2 Vérifier ceci", "Passage visé")
+    return _navigate_comment(target, path, anchor)
+
+
+def test_selects_only_the_exact_native_comment_scope(tmp_path):
+    path, _ = _paths(tmp_path)
+    actions = []
+    comments = [
+        _native_comment(author="Bob"),
+        _native_comment(body="#3 Vérifier ceci"),
+        _native_comment(excerpt="Un autre passage"),
+        _native_comment(story=2),
+        _native_comment(actions=actions),
+    ]
+    assert _navigate_native(path, comments=comments, actions=actions) == ""
+    assert actions == ["scroll", "select"]
+
+
+@pytest.mark.parametrize("reason", ["duplicate", "absent", "other_document", "dirty", "stale"])
+def test_does_not_move_in_word_if_passage_identity_is_uncertain(tmp_path, reason):
+    path, other = _paths(tmp_path)
+    actions = []
+    comments = [_native_comment(actions=actions)]
+    if reason == "duplicate":
+        comments.append(_native_comment())
+    elif reason == "absent":
+        comments = [_native_comment(excerpt="Passage visé ailleurs")]
+    result = _navigate_native(
+        path,
+        comments=comments,
+        actions=actions,
+        current=reason != "stale",
+        saved=reason != "dirty",
+        document_path=other if reason == "other_document" else path,
+    )
+    assert result
+    assert actions == []

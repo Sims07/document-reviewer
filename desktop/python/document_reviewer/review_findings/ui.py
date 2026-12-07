@@ -176,6 +176,7 @@ class ReviewFindingsPanel(QWidget):
         selected_anchor: Callable[[], DocumentAnchor | None],
         navigate: Callable[[DocumentAnchor], bool] | None,
         source_path: Callable[[], Path | None],
+        navigate_word: Callable[[ReviewFinding, Callable[[str], None]], None] | None = None,
         operations: OperationRunner | None = None,
         parent: QWidget | None = None,
     ) -> None:
@@ -188,6 +189,7 @@ class ReviewFindingsPanel(QWidget):
         self.revision = revision
         self.selected_anchor = selected_anchor
         self.navigate = navigate
+        self.navigate_word = navigate_word
         self.source_path = source_path
         self.findings: list[ReviewFinding] = []
         toolbar = CompactToolbar("", actions_label="Actions des remarques", review=True)
@@ -273,7 +275,8 @@ class ReviewFindingsPanel(QWidget):
         self.search.textChanged.connect(self.refresh_table)
         self.priority_filter.currentIndexChanged.connect(self.refresh_table)
         self.list.itemSelectionChanged.connect(self._sync_actions)
-        self.list.itemActivated.connect(lambda _item: self.inspect_selected())
+        self.list.itemClicked.connect(lambda _item: self._word_passage_clicked())
+        self.list.itemActivated.connect(lambda _item: self._activate_selected())
         self.refresh()
 
     def refresh(self) -> bool:
@@ -566,8 +569,59 @@ class ReviewFindingsPanel(QWidget):
         except (OSError, FindingNotFoundError) as error:
             status(self.status, str(error), "error")
 
+    def _word_passage_clicked(self) -> None:
+        finding = self._selected_finding()
+        if finding is not None and finding.origin is FindingOrigin.WORD:
+            self._navigate_word_passage(finding)
+
+    def _activate_selected(self) -> None:
+        finding = self._selected_finding()
+        if self._can_navigate_word(finding):
+            self._word_passage_clicked()
+        else:
+            self.inspect_selected()
+
+    def _can_navigate_word(self, finding: ReviewFinding | None) -> bool:
+        return bool(
+            self.navigate_word is not None
+            and finding is not None
+            and finding.origin is FindingOrigin.WORD
+            and finding.word_body is not None
+            and finding.anchor is not None
+            and finding.anchor.excerpt
+            and finding.revision_id == self.revision()
+        )
+
+    def _navigate_word_passage(self, finding: ReviewFinding) -> None:
+        navigate = self.navigate_word
+        anchor = finding.anchor
+        if not self._can_navigate_word(finding) or navigate is None or anchor is None:
+            return
+
+        def show_result(message: str) -> None:
+            if self._selected_finding() == finding:
+                status(self.status, message, "error" if message else "")
+
+        if any(
+            other.id != finding.id
+            and other.origin is FindingOrigin.WORD
+            and other.revision_id == finding.revision_id
+            and other.reviewer == finding.reviewer
+            and other.word_body is not None
+            and other.word_body.strip() == (finding.word_body or "").strip()
+            and other.anchor is not None
+            and (other.anchor.excerpt or "").strip() == (anchor.excerpt or "").strip()
+            for other in self.findings
+        ):
+            show_result("Plusieurs remarques Word correspondent. Aucun déplacement effectué.")
+            return
+        navigate(finding, show_result)
+
     def navigate_to_selected(self) -> None:
         finding = self._selected_finding()
+        if finding is not None and finding.origin is FindingOrigin.WORD:
+            self._navigate_word_passage(finding)
+            return
         revision = self.revision()
         if (
             self.navigate is None
@@ -733,14 +787,21 @@ class ReviewFindingsPanel(QWidget):
         self.reassociate_button.setVisible(editable and stale)
         self.edit_button.setEnabled(editable)
         self.delete_button.setEnabled(editable)
-        self.navigate_button.setVisible(editable and self.navigate is not None)
+        word_passage = self._can_navigate_word(finding)
+        self.navigate_button.setVisible(word_passage or (editable and self.navigate is not None))
         self.navigate_button.setEnabled(
-            finding is not None
-            and self.navigate is not None
-            and editable
-            and finding.anchor is not None
-            and (finding.anchor.location is not None or finding.anchor.logical_position is not None)
-            and not stale
+            word_passage
+            or (
+                finding is not None
+                and self.navigate is not None
+                and editable
+                and finding.anchor is not None
+                and (
+                    finding.anchor.location is not None
+                    or finding.anchor.logical_position is not None
+                )
+                and not stale
+            )
         )
         self.reassociate_button.setEnabled(
             editable and stale and self.selected_anchor() is not None

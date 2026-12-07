@@ -40,12 +40,17 @@ def _xml(archive: ZipFile, name: str) -> Element:
     return fromstring(content, forbid_dtd=True)
 
 
-def _comment_text(comment: Element) -> tuple[str, FindingPriority | None]:
-    raw = " ".join(
+def _comment_body(comment: Element) -> str:
+    return "\n".join(
         "".join(node.text or "" for node in paragraph.iter(f"{_NS}t"))
         for paragraph in comment.iter(f"{_NS}p")
     )
-    text = re.sub(r" +", " ", raw.replace("\r", " ").replace("\x07", " ")).strip()
+
+
+def _comment_text(raw: str) -> tuple[str, FindingPriority | None]:
+    text = re.sub(
+        r" +", " ", raw.replace("\n", " ").replace("\r", " ").replace("\x07", " ")
+    ).strip()
     match = _PRIORITY.search(text)
     if match is None:
         return text, None
@@ -116,7 +121,8 @@ def read_word_comments(
                 raise WordCommentsError("Identité ou métadonnées de commentaire Word incomplètes.")
             seen.add(identifier)
             timestamp = datetime.fromisoformat(date)
-            text, priority = _comment_text(comment)
+            raw = _comment_body(comment)
+            text, priority = _comment_text(raw)
             start, end = starts.get(identifier), ends.get(identifier)
             excerpt = (
                 body[start:end][:5000]
@@ -143,6 +149,14 @@ def read_word_comments(
                     anchor=anchor,
                     text=text,
                     origin=FindingOrigin.WORD,
+                    # No navigation for point anchors or excerpts clipped for display.
+                    word_body=raw
+                    if start is not None
+                    and end is not None
+                    and 0 < end - start <= 5000
+                    and excerpt
+                    and excerpt.strip()
+                    else None,
                 )
             )
         return result
