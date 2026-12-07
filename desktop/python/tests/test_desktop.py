@@ -433,7 +433,7 @@ def test_reader_repositions_and_selects_text(passive_document, qtbot, tmp_path):
     assert reader.text.toPlainText() == "DAL synthétique"
 
 
-def test_workspace_restores_selected_campaign_and_dal(qtbot, tmp_path, monkeypatch):
+def test_workspace_restarts_on_dal_list(qtbot, tmp_path, monkeypatch):
     database = tmp_path / "reviews.sqlite3"
 
     class NoReferences:
@@ -445,10 +445,12 @@ def test_workspace_restores_selected_campaign_and_dal(qtbot, tmp_path, monkeypat
     )
     product = service.create_product("Produit synthétique")
     version = service.create_version(product.product_id, "2.0")
+    service.create_campaign(version.version_id, "Autre campagne")
     campaign = service.create_campaign(version.version_id, "Reprise après fermeture")
     field = '<w:fldSimple w:instr="AUTHOR"/>'
     source = synthetic_docx(tmp_path / "dal-synthetique.docx", field)
     item = service.import_documents(campaign.campaign_id, [source])[0]
+    in_progress = service.item_opened(item.item_id)
     service.save_selection(campaign.campaign_id, item.item_id)
     references = SQLiteReferenceCatalog(database)
     references.save_reference(
@@ -467,6 +469,15 @@ def test_workspace_restores_selected_campaign_and_dal(qtbot, tmp_path, monkeypat
     monkeypatch.setattr(NativeWordPane, "start", open_word)
     with open_workspace(database) as window:
         window.show()
+        qtbot.wait(25)  # Drain queued startup actions, including zero-delay timers.
+        assert not opened
+        assert window.stack.currentIndex() == 0
+        assert window.current_id is None
+        assert window.home.current_campaign == campaign.campaign_id
+        assert window.campaigns.last_selection() == (campaign.campaign_id, item.item_id)
+        assert window.campaigns.get_item(item.item_id).status == in_progress.status
+        assert window.home.open_button.isEnabled()
+        window.home.open_button.click()
         qtbot.waitUntil(lambda: bool(opened))
         assert window.current_id == item.item_id
         assert window.stack.currentIndex() == 1
