@@ -51,6 +51,7 @@ from .domain import (
 from .ports import (
     ExportWriter,
     PartialWordComments,
+    PartialWordSnapshot,
     PersistenceError,
     ReviewFindingService,
     WordCommentsError,
@@ -216,6 +217,7 @@ class ReviewFindingsPanel(QWidget):
         self.source_path = source_path
         self.findings: list[ReviewFinding] = []
         self._read_complete = False
+        self._partial_read: PartialWordSnapshot | None = None
         toolbar = CompactToolbar("", actions_label="Actions des remarques", review=True)
         self.heading = toolbar.title
         self.add_button = toolbar.command(
@@ -309,30 +311,51 @@ class ReviewFindingsPanel(QWidget):
         except PartialWordComments as error:
             self.findings = list(error.findings)
             self._read_complete = False
+            self._partial_read = error.snapshot
+            self._sync_export_action()
             self.refresh_table()
             self.count_changed.emit(len(self.findings))
-            return self._reading_failed(
-                f"{len(self.findings)} remarque(s) affichée(s), "
-                f"{error.skipped} commentaire(s) Word non lisible(s). "
-                "Export suspendu pour éviter une fiche incomplète. (DOCX-METADATA)"
-            )
+            status(self.status, self._partial_summary(error.snapshot), "warning")
+            return False
         except WordCommentsError as error:
             return self._reading_failed(f"{_WORD_READ_HELP[error.code]} ({error.code})")
         except (PersistenceError, OSError, ValueError):
             return self._reading_failed("Lecture impossible. Actualisez les remarques.")
         self._read_complete = True
-        self.export_button.setEnabled(True)
+        self._partial_read = None
+        self._sync_export_action()
         self.refresh_table()
         self.count_changed.emit(len(self.findings))
         return True
 
     def _reading_failed(self, message: str) -> bool:
         self._read_complete = False
+        self._partial_read = None
         self.heading.setText("Lecture incomplète")
-        self.export_button.setEnabled(False)
+        self.heading.setAccessibleName("Lecture incomplète")
+        self._sync_export_action()
         self._sync_actions()
         status(self.status, message, "error")
         return False
+
+    @staticmethod
+    def _partial_summary(partial: PartialWordSnapshot) -> str:
+        return (
+            f"Remarques lisibles : {len(partial.findings)}. "
+            f"Commentaires Word non lus : {partial.skipped}. (DOCX-METADATA)"
+        )
+
+    def _sync_export_action(self) -> None:
+        partial = self._partial_read
+        self.export_button.setEnabled(self._read_complete or bool(partial and partial.findings))
+        self.export_button.setText(
+            "Exporter la fiche partielle…" if partial is not None else "Exporter la fiche Excel…"
+        )
+        self.export_button.setToolTip(
+            "Exporter les remarques lisibles au format Excel, avec les exclusions signalées."
+            if partial is not None
+            else "Exporter la fiche de lecture du DAL au format Excel (.xlsx)"
+        )
 
     def refresh_word_comments(self) -> None:
         if self.refresh_document_revision is not None and not self.refresh_document_revision():
@@ -392,7 +415,11 @@ class ReviewFindingsPanel(QWidget):
                 self.list.setCurrentItem(item)
         visible_count = self.list.count()
         filtered = bool(query) or selected_priority is not None
-        if not self._read_complete:
+        if self._partial_read is not None:
+            title = f"Lecture partielle · Non lus : {self._partial_read.skipped}"
+            self.heading.setText(title)
+            self.heading.setAccessibleName(title)
+        elif not self._read_complete:
             self.heading.setText("Lecture incomplète")
             self.heading.setAccessibleName("Lecture incomplète")
         else:
@@ -633,7 +660,7 @@ class ReviewFindingsPanel(QWidget):
 
     def _can_navigate_word(self, finding: ReviewFinding | None) -> bool:
         return bool(
-            self._read_complete
+            (self._read_complete or self._partial_read is not None)
             and self.navigate_word is not None
             and finding is not None
             and finding.origin is FindingOrigin.WORD
@@ -646,12 +673,27 @@ class ReviewFindingsPanel(QWidget):
     def _navigate_word_passage(self, finding: ReviewFinding) -> None:
         navigate = self.navigate_word
         anchor = finding.anchor
-        if not self._can_navigate_word(finding) or navigate is None or anchor is None:
+        if navigate is None:
+            return
+        if not self._can_navigate_word(finding) or anchor is None:
+            if not self._read_complete and self._partial_read is None:
+                message = "Actualisez les remarques avant de retrouver leur passage."
+            elif finding.revision_id != self.revision():
+                message = "Cette remarque concerne une autre révision. Actualisez les remarques."
+            else:
+                message = "Aucun passage précis n’est associé à ce commentaire Word."
+            status(self.status, message, "warning")
             return
 
         def show_result(message: str) -> None:
             if self._selected_finding() == finding:
-                status(self.status, message, "error" if message else "")
+                partial = self._partial_read
+                if message:
+                    status(self.status, message, "error")
+                elif partial is not None:
+                    status(self.status, self._partial_summary(partial), "warning")
+                else:
+                    status(self.status, "")
 
         if any(
             other.id != finding.id
@@ -745,7 +787,9 @@ class ReviewFindingsPanel(QWidget):
                 status(self.status, str(error), "error")
 
     def export_fdl(self) -> None:
-        if not self.refresh():
+        complete = self.refresh()
+        partial = self._partial_read
+        if not complete and (partial is None or not partial.findings):
             return
         current_revision = self.revision()
         stale = [
@@ -765,8 +809,21 @@ class ReviewFindingsPanel(QWidget):
         if source_path is None:
             status(self.status, "Ouvrez un DAL avant de générer sa fiche de lecture.", "error")
             return
+        if partial is not None:
+            answer = QMessageBox.question(
+                self,
+                "Exporter une fiche partielle ?",
+                f"{self._partial_summary(partial)}\n\n"
+                "Ces commentaires ne figureront pas dans la fiche. "
+                "Le fichier Excel signalera les exclusions.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+                QMessageBox.StandardButton.Cancel,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
         source_filename = source_path.name
-        proposed = str(source_path.with_name(f"{source_path.stem}-FDL.xlsx"))
+        suffix = "-FDL-PARTIEL.xlsx" if partial is not None else "-FDL.xlsx"
+        proposed = str(source_path.with_name(source_path.stem + suffix))
         destination_name, _ = QFileDialog.getSaveFileName(
             self, "Enregistrer la fiche de lecture", proposed, "Classeur Excel (*.xlsx)"
         )
@@ -800,15 +857,27 @@ class ReviewFindingsPanel(QWidget):
                 overwrite=overwrite,
                 bo_fo_override=bo_fo,
                 version_override=version,
+                confirmed_partial=partial,
             )
 
+        def export_complete(_path: Path) -> None:
+            message = (
+                f"Fiche partielle enregistrée. {self._partial_summary(partial)}"
+                if partial is not None
+                else "Fiche de lecture générée et vérifiée."
+            )
+            status(self.status, message, "warning" if partial is not None else "success")
+
+        def export_failed() -> None:
+            message = (
+                "Export partiel non réalisé. Actualisez les remarques, puis réessayez."
+                if partial is not None
+                else "Export impossible. Vérifiez le fichier de destination."
+            )
+            status(self.status, message, "error")
+
         self.operations.run(
-            "Export de la fiche de lecture",
-            write_fdl,
-            lambda _: status(self.status, "Fiche de lecture générée et vérifiée.", "success"),
-            lambda: status(
-                self.status, "Export impossible. Vérifiez le fichier de destination.", "error"
-            ),
+            "Export de la fiche de lecture", write_fdl, export_complete, export_failed
         )
 
     def _selected_finding(self) -> ReviewFinding | None:

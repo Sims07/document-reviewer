@@ -615,12 +615,20 @@ def test_word_refresh_reads_date_optional_comments_and_diagnoses_read_errors(qtb
     assert panel.export_button.isEnabled()
 
 
-def test_initial_partial_word_read_still_displays_readable_comments(qtbot, tmp_path):
+def test_partial_word_read_navigates_and_requires_marked_export(qtbot, tmp_path, monkeypatch):
+    from openpyxl import load_workbook
+
+    from document_reviewer.review_findings.adapters.excel_exporter import HEADERS
+
     source = tmp_path / "synthetic.docx"
     write_copy(
         source,
         "Historique conservé",
-        extra_comments="<w:comment w:id='8' w:author='Alice'><w:p/></w:comment>",
+        extra_comments=(
+            "<w:comment w:id='8' w:author='Alice'><w:p/></w:comment>"
+            "<w:comment w:id='9' w:author='Alice'><w:p><w:r>"
+            "<w:t>Remarque sans passage</w:t></w:r></w:p></w:comment>"
+        ),
     )
     store = SQLiteFindingStore(tmp_path / "findings.sqlite3")
     service = ReviewFindings(
@@ -629,6 +637,12 @@ def test_initial_partial_word_read_still_displays_readable_comments(qtbot, tmp_p
         lambda: datetime(2026, 12, 2, tzinfo=UTC),
         lambda campaign, dal: read_word_comments(source, campaign, dal, REVISION),
     )
+    clicked = []
+
+    def navigate(finding, completed):
+        clicked.append(finding)
+        completed("")
+
     panel = ReviewFindingsPanel(
         service,
         OpenpyxlReadingSheetWriter(),
@@ -637,14 +651,79 @@ def test_initial_partial_word_read_still_displays_readable_comments(qtbot, tmp_p
         revision=lambda: REVISION,
         selected_anchor=lambda: None,
         navigate=None,
+        navigate_word=navigate,
         source_path=lambda: source,
     )
     qtbot.addWidget(panel)
-    assert panel.list.count() == 1
+    panel.resize(420, 580)
+    panel.show()
+    assert panel.list.count() == 2
     assert panel.list.item(0).text() == "Historique conservé"
-    assert panel.heading.text() == "Lecture incomplète"
-    assert "1 commentaire(s) Word non lisible(s)" in panel.status.text()
+    assert panel.heading.text() == "Lecture partielle · Non lus : 1"
+    assert "Commentaires Word non lus : 1" in panel.status.text()
+    assert panel.export_button.isEnabled()
+    assert panel.export_button.text() == "Exporter la fiche partielle…"
+
+    def click_item(row):
+        position = panel.list.visualItemRect(panel.list.item(row)).center()
+        qtbot.mouseClick(panel.list.viewport(), Qt.MouseButton.LeftButton, pos=position)
+
+    click_item(0)
+    assert len(clicked) == 1
+    assert clicked[0].text == "Historique conservé"
+    assert "Commentaires Word non lus : 1" in panel.status.text()
+    click_item(1)
+    assert len(clicked) == 1
+    assert "Aucun passage précis" in panel.status.text()
+
+    confirmed = False
+    asked = []
+
+    def confirm(_owner, title, message, *_buttons):
+        assert title == "Exporter une fiche partielle ?"
+        assert "Remarques lisibles : 2" in message
+        assert "Commentaires Word non lus : 1" in message
+        asked.append(message)
+        return QMessageBox.StandardButton.Yes if confirmed else QMessageBox.StandardButton.Cancel
+
+    output = tmp_path / "synthetic-FDL-PARTIEL.xlsx"
+    destinations = []
+
+    def destination(_owner, _title, proposed, _filter):
+        assert Path(proposed).name.endswith("-FDL-PARTIEL.xlsx")
+        destinations.append(proposed)
+        return str(output), ""
+
+    monkeypatch.setattr(QMessageBox, "question", confirm)
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", destination)
+    panel.export_button.click()
+    assert len(asked) == 1
+    assert not destinations
+    assert not output.exists()
+    confirmed = True
+    panel.export_button.click()
+    qtbot.waitUntil(lambda: panel.operations.job is None)
+    assert len(destinations) == 1
+    book = load_workbook(output)
+    try:
+        assert book.sheetnames == ["Detail", "Informations"]
+        assert book.active.title == "Detail"
+        assert tuple(cell.value for cell in book["Detail"][1]) == HEADERS
+        assert book["Detail"]["A1"].comment is not None
+        assert book["Detail"].max_row == 3
+        assert book["Informations"]["B2"].value == 2
+        assert book["Informations"]["B3"].value == 1
+    finally:
+        book.close()
+
+    source.write_bytes(b"fichier illisible")
+    panel.refresh_button.trigger()
     assert not panel.export_button.isEnabled()
+    click_item(0)
+    assert len(clicked) == 1
+    panel.export_fdl()
+    assert len(asked) == 2
+    assert len(destinations) == 1
 
     write_copy(source, "Historique conservé")
     panel.refresh_button.trigger()

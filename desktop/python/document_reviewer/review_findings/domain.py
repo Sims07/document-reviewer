@@ -196,6 +196,7 @@ class ReadingSheetRow:
 class ReadingSheet:
     metadata: ReadingSheetMetadata
     rows: tuple[ReadingSheetRow, ...]
+    skipped_word_comments: int = 0
 
 
 @dataclass(frozen=True)

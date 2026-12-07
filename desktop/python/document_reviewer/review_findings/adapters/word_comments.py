@@ -3,6 +3,7 @@
 import re
 from collections import Counter
 from datetime import UTC, datetime
+from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
@@ -191,7 +192,7 @@ def read_word_comments(
                 # A non-text comment or invalid author must not conceal the other records.
                 skipped += 1
         if skipped:
-            raise PartialWordComments(tuple(result), skipped)
+            raise PartialWordComments(tuple(result), skipped, sha256(data).hexdigest())
         return result
     except WordCommentsError:
         raise

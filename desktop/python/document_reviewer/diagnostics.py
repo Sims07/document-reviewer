@@ -18,6 +18,7 @@ from types import TracebackType
 LOG = logging.getLogger("document_reviewer.diagnostics")
 _EVENT = re.compile(
     r"(?:session_started|session_closed|previous_session_interrupted|python_exception|"
+    r"word_external_open_requested|"
     r"word_detached_for_minimize|word_minimize_blocked|word_minimize_hook_unavailable|"
     r"word_native_(?:window_lost|container_released|release_notified)|"
     r"window_(?:minimized|restored|close_requested|close_accepted) "

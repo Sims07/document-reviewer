@@ -1165,3 +1165,45 @@ def test_local_operation_covers_async_work_and_releases_on_error(workspace, qtbo
     assert results == [2, "failed"]
     assert workspace.isVisible()
     assert not cover.isVisible()
+
+
+def test_word_window_mode_is_persisted_separately_from_layout(workspace):
+    from document_reviewer.workspace_preferences import WorkspacePreferences
+
+    assert not workspace.document.open_separately
+    workspace._set_word_window_mode(True)
+    assert workspace.document.open_separately
+    assert workspace.preferences.sync()
+    settings_path = workspace.preferences.settings.fileName()
+    persisted = WorkspacePreferences(Path(settings_path))
+    assert persisted.text("word/window") == "separate"
+    workspace.reset_display()
+    assert persisted.text("word/window") == "separate"
+    workspace._set_word_window_mode(False)
+    assert not workspace.document.open_separately
+    assert WorkspacePreferences(Path(settings_path)).text("word/window") == "embedded"
+
+
+def test_separate_word_finishes_and_closes_without_mutating_word(workspace, tmp_path, monkeypatch):
+    from document_reviewer.review_campaign.api import ReviewStatus
+    from document_reviewer.review_workspace import word_native_ui
+
+    source, first, second = import_review_pair(workspace, tmp_path)
+    launched: list[str] = []
+    monkeypatch.setattr(word_native_ui.os, "startfile", launched.append, raising=False)
+
+    def unexpected_auto_close(*_args):
+        raise AssertionError("Separate Word must not be saved or closed by the application")
+
+    monkeypatch.setattr(word_native_ui, "save_and_close_word", unexpected_auto_close)
+    monkeypatch.setattr(workspace.document, "start", workspace.document.open_document_separately)
+    workspace._set_word_window_mode(True)
+    workspace.reopen_word()
+    assert launched == [str(source)]
+    workspace.finish_and_next()
+    assert workspace.campaigns.get_item(first.item_id).status == ReviewStatus.DONE
+    assert workspace.current_id == second.item_id
+    assert len(launched) == 2
+    assert workspace.word_job is None
+    assert workspace.close()
+    assert workspace.word_job is None
