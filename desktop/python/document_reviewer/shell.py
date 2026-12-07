@@ -513,20 +513,8 @@ class Workspace(QMainWindow):
                     self.home.version.findData(str(version.version_id))
                 )
                 self.home.campaign.setCurrentIndex(self.home.campaign.findData(str(campaign_id)))
-        if item_id is not None:
-            try:
-                self.campaigns.get_item(item_id)
-            except ValueError:
-                return
-            if self.campaigns.document_available(item_id):
-                QTimer.singleShot(0, lambda: self.open_item(item_id))
-            else:
-                status(
-                    self.message,
-                    "Campagne restaurée ; le DAL courant est introuvable. "
-                    "Réassociez-le depuis la liste.",
-                    "error",
-                )
+        if item_id is not None and self.home.current_campaign == campaign_id:
+            self.home.select_item(item_id)
 
     def open_item(self, item_id: UUID) -> None:
         if self.current_id is not None and item_id != self.current_id:
