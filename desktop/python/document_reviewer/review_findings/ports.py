@@ -1,5 +1,6 @@
 """Ports owned by the review-findings context."""
 
+from enum import StrEnum
 from pathlib import Path
 from typing import Protocol
 from uuid import UUID
@@ -17,6 +18,22 @@ from .domain import (
 
 class PersistenceError(RuntimeError):
     """The local findings store could not complete an operation."""
+
+
+class WordCommentsErrorCode(StrEnum):
+    ACCESS = "DOCX-ACCESS"
+    SIZE = "DOCX-SIZE"
+    PACKAGE = "DOCX-PACKAGE"
+    FORMAT = "DOCX-FORMAT"
+    METADATA = "DOCX-METADATA"
+
+
+class WordCommentsError(OSError):
+    """The Word projection is incomplete; carries a shareable code, never file data."""
+
+    def __init__(self, code: WordCommentsErrorCode) -> None:
+        super().__init__(code.value)
+        self.code = code
 
 
 class FindingRepository(Protocol):

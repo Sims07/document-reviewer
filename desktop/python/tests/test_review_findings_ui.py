@@ -542,3 +542,74 @@ def test_clicking_a_saved_word_remark_goes_to_its_passage(qtbot, tmp_path):
     qtbot.mouseClick(panel.list.viewport(), Qt.MouseButton.LeftButton, pos=position)
     assert len(clicked) == 1
     assert not panel.navigate_button.isEnabled()
+
+
+def test_word_refresh_reads_date_optional_comments_and_diagnoses_read_errors(qtbot, tmp_path):
+    source = tmp_path / "private-name-sentinel.docx"
+    write_copy(source, None)
+    store = SQLiteFindingStore(tmp_path / "findings.sqlite3")
+    current_revision = REVISION
+    refresh_revision_ok = True
+    newer_revision = DocumentRevisionId(UUID("10000000-0000-4000-8000-000000000002"))
+    reads = []
+
+    def read_comments(campaign, dal):
+        reads.append(current_revision)
+        return read_word_comments(source, campaign, dal, current_revision)
+
+    def refresh_document_revision():
+        nonlocal current_revision
+        if not refresh_revision_ok:
+            return False
+        current_revision = newer_revision
+        return True
+
+    service = ReviewFindings(
+        store,
+        store,
+        lambda: datetime(2026, 12, 2, tzinfo=UTC),
+        read_comments,
+    )
+    panel = ReviewFindingsPanel(
+        service,
+        OpenpyxlReadingSheetWriter(),
+        campaign_id=CAMPAIGN,
+        dal_id=DAL,
+        revision=lambda: current_revision,
+        selected_anchor=lambda: None,
+        navigate=None,
+        source_path=lambda: source,
+        refresh_document_revision=refresh_document_revision,
+    )
+    qtbot.addWidget(panel)
+    assert reads == [REVISION]
+    assert panel.list.count() == 0
+
+    write_copy(source, "Nouveau commentaire après enregistrement", date="")
+    panel.refresh_button.trigger()
+    assert reads == [REVISION, newer_revision]
+    assert panel.findings[0].revision_id == newer_revision
+    assert panel.list.count() == 1
+    assert panel.list.item(0).text() == "Nouveau commentaire après enregistrement"
+    assert panel.export_button.isEnabled()
+
+    refresh_revision_ok = False
+    panel.refresh_button.trigger()
+    assert reads == [REVISION, newer_revision]
+    assert "DOCX-REVISION" in panel.status.text()
+    assert not panel.export_button.isEnabled()
+
+    refresh_revision_ok = True
+    source.write_bytes(b"partial upload")
+    panel.refresh_button.trigger()
+    assert panel.list.count() == 1  # Keep the last complete view without allowing export.
+    assert panel.heading.text() == "Lecture incomplète"
+    assert "DOCX-PACKAGE" in panel.status.text()
+    assert "private-name-sentinel" not in panel.status.text()
+    assert not panel.export_button.isEnabled()
+
+    write_copy(source, "Nouveau commentaire après enregistrement", date="")
+    panel.refresh_button.trigger()
+    assert panel.list.count() == 1
+    assert panel.heading.text() == "1 au total"
+    assert panel.export_button.isEnabled()

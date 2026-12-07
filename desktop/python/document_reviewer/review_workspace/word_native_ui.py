@@ -19,7 +19,7 @@ from ..design_system import (
     VisualState,
     status,
 )
-from ..diagnostics import record_handled_exception
+from ..diagnostics import LOG, record_handled_exception
 from .word_lifecycle import WordSaveCloseResult, save_and_close_word
 
 
@@ -318,11 +318,14 @@ class NativeWordPane(QWidget):
 
         if self.handle is not None:
             if not win32gui.IsWindow(self.handle):
+                LOG.info("word_native_window_lost")
                 self.clear_container()
+                LOG.info("word_native_container_released")
                 status(
                     self.message, "Word fermé. Les modifications enregistrées restent dans le DAL."
                 )
                 self.released.emit()
+                LOG.info("word_native_release_notified")
             return
         if self.path is not None:
             candidate = select_word_window(

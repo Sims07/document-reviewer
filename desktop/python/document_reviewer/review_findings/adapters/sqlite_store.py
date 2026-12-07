@@ -75,6 +75,9 @@ class SQLiteFindingStore:
     def save(self, finding: ReviewFinding) -> None:
         if finding.origin is not FindingOrigin.MANUAL:
             raise PersistenceError("Les commentaires Word restent dans leur document.")
+        created, modified = finding.created_at, finding.modified_at
+        if created is None or modified is None:
+            raise PersistenceError("Dates requises pour une remarque locale.")
         try:
             with closing(self._connect()) as connection, connection:
                 connection.execute(
@@ -96,8 +99,8 @@ class SQLiteFindingStore:
                         str(finding.dal_id),
                         str(finding.revision_id),
                         finding.reviewer.name,
-                        finding.created_at.isoformat(),
-                        finding.modified_at.isoformat(),
+                        created.isoformat(),
+                        modified.isoformat(),
                         finding.priority.value if finding.priority else None,
                         finding.jira_reference,
                         _serialize_anchor(finding.anchor),

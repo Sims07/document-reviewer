@@ -3,6 +3,7 @@ import sqlite3
 import sys
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from threading import Event
 from uuid import UUID
@@ -28,6 +29,8 @@ from document_reviewer import __main__ as desktop_entry
 from document_reviewer.design_system import install
 from document_reviewer.review_campaign.adapters import LocalDocumentInspector, SQLiteCampaignStore
 from document_reviewer.review_campaign.application import CampaignService
+from document_reviewer.review_findings.adapters.sqlite_store import SQLiteFindingStore
+from document_reviewer.review_findings.application import ReviewFindings
 from document_reviewer.review_layout import ReviewArrangement
 from document_reviewer.review_workspace.adapters import (
     SQLiteReferenceCatalog,
@@ -69,9 +72,13 @@ def desktop_style(qapp):
 
 
 @contextmanager
-def open_workspace(database):
+def open_workspace(database, *, with_findings=False):
     owner = QObject()
-    window = Workspace(owner, database)
+    findings = None
+    if with_findings:
+        store = SQLiteFindingStore(database)
+        findings = ReviewFindings(store, store, lambda: datetime.now(UTC))
+    window = Workspace(owner, database, findings)
     try:
         yield window
     finally:
@@ -516,6 +523,47 @@ def test_workspace_restarts_on_dal_list(qtbot, tmp_path, monkeypatch):
         assert findings[0].revision_id == window.current_selection.revision_id
         for source_panel in window.sources.values():
             source_panel.view.stop()
+
+
+def test_refresh_remark_reads_latest_saved_revision_without_closing_word(tmp_path, monkeypatch):
+    opened = []
+    monkeypatch.setattr(NativeWordPane, "start", lambda _pane, path: opened.append(path))
+    with open_workspace(tmp_path / "reviews.sqlite3", with_findings=True) as window:
+        service = window.campaigns
+        product = service.create_product("Produit synthétique")
+        version = service.create_version(product.product_id, "v1")
+        campaign = service.create_campaign(version.version_id, "Campagne")
+        source = synthetic_docx(tmp_path / "synthetic.docx")
+        item = service.import_documents(campaign.campaign_id, [source])[0]
+        window.open_item(item.item_id)
+        panel = window.findings_panel
+        assert panel is not None
+        assert not panel.findings
+        synthetic_docx(
+            source,
+            '<w:p><w:commentRangeStart w:id="7"/><w:r><w:t>Passage</w:t></w:r>'
+            '<w:commentRangeEnd w:id="7"/></w:p>',
+        )
+        with ZipFile(source, "a") as archive:
+            archive.writestr(
+                "word/comments.xml",
+                '<w:comments xmlns:w="http://schemas.openxmlformats.org/'
+                'wordprocessingml/2006/main">'
+                '<w:comment w:id="7" w:author="Alice">'
+                "<w:p><w:r><w:t>Nouvelle remarque</w:t></w:r></w:p>"
+                "</w:comment></w:comments>",
+            )
+        saved = source.read_bytes()
+        panel.refresh_word_comments()
+        selection = window.current_selection
+        assert selection is not None
+        assert selection.revision_id != item.revision.revision_id
+        assert len(panel.findings) == 1
+        assert panel.findings[0].revision_id == selection.revision_id
+        assert panel.findings[0].text == "Nouvelle remarque"
+        assert opened == [source]
+        assert window.word_job is None
+        assert source.read_bytes() == saved
 
 
 def test_package_is_reproducible(tmp_path):

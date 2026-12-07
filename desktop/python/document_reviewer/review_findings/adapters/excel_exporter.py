@@ -46,7 +46,7 @@ class OpenpyxlReadingSheetWriter:
             values: tuple[int | str, ...] = (
                 row.reference,
                 finding.reviewer.name,
-                finding.created_at.date().isoformat(),
+                finding.created_at.date().isoformat() if finding.created_at else "",
                 finding.priority.value if finding.priority else "",
                 finding.jira_reference or "",
                 sheet.metadata.bo_fo,

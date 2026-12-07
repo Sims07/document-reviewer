@@ -16,6 +16,9 @@ def test_diagnostics_allowlist_and_previous_session(tmp_path):
         logger.warning("web_js_warning")
         logger.info("window_minimized word=attached")
         logger.info("window_minimized word=synthetic-secret")
+        logger.info("window_close_requested word=attached")
+        logger.info("word_native_window_lost")
+        logger.info("word_native_release_notified synthetic-secret")
         logger.error("https://example.invalid/?token=synthetic-secret")
     assert not (directory / "session-active").exists()
     log = directory / "diagnostics.log"
@@ -28,6 +31,8 @@ def test_diagnostics_allowlist_and_previous_session(tmp_path):
     assert "previous_session_interrupted" in text
     assert "session_closed" in text
     assert "window_minimized word=attached" in text
+    assert "window_close_requested word=attached" in text
+    assert "word_native_window_lost" in text
     assert "web_renderer_exit reason=2 code=-1" in text
     assert "synthetic-secret" not in text
     with pytest.raises(ValueError):
