@@ -5,7 +5,7 @@ import os
 import sys
 import time
 from ctypes import wintypes
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol, cast
 from uuid import UUID
@@ -17,6 +17,13 @@ from ..diagnostics import record_handled_exception
 class WordSaveCloseResult:
     closed: bool
     message: str = ""
+
+
+@dataclass(frozen=True)
+class WordCommentAnchor:
+    author: str = field(repr=False)
+    body: str = field(repr=False)
+    excerpt: str = field(repr=False)
 
 
 class _Document(Protocol):
@@ -32,6 +39,40 @@ class _Document(Protocol):
     def Application(self) -> "_Word": ...
     def Save(self) -> None: ...
     def Close(self, *, SaveChanges: int) -> None: ...
+
+
+class _WordRange(Protocol):
+    @property
+    def Text(self) -> str | None: ...
+    @property
+    def StoryType(self) -> int: ...
+    def Select(self) -> None: ...
+
+
+class _Comment(Protocol):
+    @property
+    def Author(self) -> str: ...
+    @property
+    def Range(self) -> _WordRange: ...
+    @property
+    def Scope(self) -> _WordRange: ...
+
+
+class _Comments(Protocol):
+    @property
+    def Count(self) -> int: ...
+    def Item(self, index: int) -> _Comment: ...
+
+
+class _NavigationDocument(_Document, Protocol):
+    @property
+    def Comments(self) -> _Comments: ...
+
+
+class _WordWindow(Protocol):
+    @property
+    def Document(self) -> _Document: ...
+    def ScrollIntoView(self, Obj: _WordRange, Start: bool) -> None: ...
 
 
 class _Documents(Protocol):
@@ -50,6 +91,11 @@ class _Word(Protocol):
 class _Target(Protocol):
     def is_current(self) -> bool: ...
     def document(self) -> _Document: ...
+
+
+class _NavigationTarget(Protocol):
+    def is_current(self) -> bool: ...
+    def window(self) -> _WordWindow: ...
 
 
 _TARGET_ERROR = "Le DAL ouvert n’a pas pu être identifié avec certitude. Aucune fermeture forcée."
@@ -174,6 +220,9 @@ class _NativeWordTarget:
         )
 
     def document(self) -> _Document:
+        return self.window().Document
+
+    def window(self) -> _WordWindow:
         import win32gui
         import win32process
         from win32com.client import Dispatch
@@ -200,7 +249,7 @@ class _NativeWordTarget:
             or win32process.GetWindowThreadProcessId(child)[1] != self.owner[1]
         ):
             raise OSError("Word document window changed")
-        return cast(_Document, Dispatch(_native_window_dispatch(child)).Document)
+        return cast(_WordWindow, Dispatch(_native_window_dispatch(child)))
 
 
 def save_and_close_word(path: Path, handle: int, owner: tuple[int, int]) -> WordSaveCloseResult:
@@ -216,5 +265,87 @@ def save_and_close_word(path: Path, handle: int, owner: tuple[int, int]) -> Word
         return WordSaveCloseResult(False, _TARGET_ERROR)
     try:
         return _save_and_close(_NativeWordTarget(handle, owner), path)
+    finally:
+        pythoncom.CoUninitialize()
+
+
+def _word_text(value: str | None) -> str:
+    # Normalize line endings only; fuzzy/substring matches can select the wrong comment.
+    return (value or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+
+
+def _navigate_comment(target: _NavigationTarget, path: Path, anchor: WordCommentAnchor) -> str:
+    unavailable = "Impossible d’identifier le DAL dans Word. Aucun déplacement effectué."
+    save_first = "Enregistrez le DAL dans Word puis actualisez les remarques."
+    unmatched = "Aucun passage unique n’a pu être identifié dans Word."
+    try:
+        expected = _path_key(path)
+        if not expected or not target.is_current():
+            return unavailable
+        window = target.window()
+        document = cast(_NavigationDocument, window.Document)
+        if not _same_document(document, expected):
+            return unavailable
+        if not document.Saved or document.Application.BackgroundSavingStatus:
+            return save_first
+        excerpt = _word_text(anchor.excerpt)
+        body = _word_text(anchor.body)
+        if not excerpt or not body:
+            return unmatched
+        comments = document.Comments
+        count = comments.Count
+        # Avoid unbounded cross-process calls; navigation is only a convenience.
+        if count > 1000:
+            return "Trop de commentaires pour retrouver ce passage dans Word."
+        match: _Comment | None = None
+        for index in range(1, count + 1):
+            comment = comments.Item(index)
+            if comment.Author.strip() != anchor.author or _word_text(comment.Range.Text) != body:
+                continue
+            scope = comment.Scope
+            if scope.StoryType != 1 or _word_text(scope.Text) != excerpt:  # wdMainTextStory
+                continue
+            if match is not None:
+                return unmatched
+            match = comment
+        if match is None:
+            return unmatched
+        if not target.is_current() or not _same_document(window.Document, expected):
+            return unavailable
+        if not document.Saved or document.Application.BackgroundSavingStatus:
+            return save_first
+        if comments.Count != count:
+            return unmatched
+        scope = match.Scope
+        if (
+            scope.StoryType != 1
+            or _word_text(scope.Text) != excerpt
+            or match.Author.strip() != anchor.author
+            or _word_text(match.Range.Text) != body
+        ):
+            return unmatched
+        window.ScrollIntoView(scope, True)
+        scope.Select()
+    except Exception as error:
+        record_handled_exception(error, "word_navigate")
+        return "Word n’a pas pu afficher ce passage."
+    return ""
+
+
+def navigate_word_comment(
+    path: Path, handle: int, owner: tuple[int, int], anchor: WordCommentAnchor
+) -> str:
+    """Select a uniquely matched saved Word comment's scope; do not edit the DAL."""
+    if sys.platform != "win32":
+        return "La navigation dans Word nécessite Windows."
+    try:
+        import pythoncom
+
+        pythoncom.CoInitializeEx(pythoncom.COINIT_APARTMENTTHREADED)
+    except Exception as error:
+        record_handled_exception(error, "word_navigate")
+        return "La navigation dans Word est indisponible."
+    try:
+        return _navigate_comment(_NativeWordTarget(handle, owner), path, anchor)
     finally:
         pythoncom.CoUninitialize()

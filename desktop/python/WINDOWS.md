@@ -145,3 +145,12 @@ Pour tenter un diagnostic d’un arrêt natif, ouvrez d’abord `cmd.exe`, puis 
 Ce mode volontaire peut afficher les chemins de fichiers Python : relisez et masquez
 les informations locales avant tout partage. Il ne couvre pas tous les arrêts brutaux
 et sa sortie n’est pas incluse dans l’export.
+
+### Retrouver un passage depuis les remarques
+
+Dans le panneau **Remarques**, cliquez sur un commentaire Word enregistré ou utilisez l’action
+**Passage** au clavier. Lorsque le DAL est ouvert dans Word intégré et le commentaire est
+identifié sans ambiguïté, Word sélectionne et affiche le passage annoté, sans modifier le
+document. Après une modification dans Word, utilisez **Ctrl+S** puis **Actualiser les
+commentaires Word**. Les remarques locales sans lien Word, commentaires sans extrait et
+correspondances ambiguës ne provoquent aucun déplacement.

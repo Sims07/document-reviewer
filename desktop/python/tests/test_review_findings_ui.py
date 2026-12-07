@@ -494,3 +494,51 @@ def test_narrow_remark_keeps_full_text_and_refreshes_word_comment(
     assert updated.text() == "Commentaire corrigé dans Word"
     assert "Commentaires Word actualisés (1)" in panel.status.text()
     assert not panel.edit_button.isEnabled()
+
+
+def test_clicking_a_saved_word_remark_goes_to_its_passage(qtbot, tmp_path):
+    source = tmp_path / "synthetic.docx"
+    write_copy(source, "#2 Vérifier ce passage")
+    store = SQLiteFindingStore(tmp_path / "findings.sqlite3")
+    service = ReviewFindings(
+        store,
+        store,
+        lambda: datetime(2026, 12, 2, tzinfo=UTC),
+        lambda campaign, dal: read_word_comments(source, campaign, dal, REVISION),
+    )
+    current_revision = REVISION
+    clicked = []
+
+    def navigate(finding, completed):
+        clicked.append(finding)
+        completed("")
+
+    panel = ReviewFindingsPanel(
+        service,
+        OpenpyxlReadingSheetWriter(),
+        campaign_id=CAMPAIGN,
+        dal_id=DAL,
+        revision=lambda: current_revision,
+        selected_anchor=lambda: None,
+        navigate=None,
+        navigate_word=navigate,
+        source_path=lambda: source,
+    )
+    qtbot.addWidget(panel)
+    panel.resize(420, 580)
+    panel.show()
+    item = panel.list.item(0)
+    position = panel.list.visualItemRect(item).center()
+    assert not panel.navigate_button.isEnabled()
+    qtbot.mouseClick(panel.list.viewport(), Qt.MouseButton.LeftButton, pos=position)
+    assert len(clicked) == 1
+    assert clicked[0].text == "Vérifier ce passage"
+    assert clicked[0].word_body == "#2 Vérifier ce passage"
+    assert clicked[0].anchor.excerpt == "Passage"
+    assert panel.navigate_button.isEnabled()
+
+    current_revision = DocumentRevisionId(UUID("10000000-0000-4000-8000-000000000002"))
+    panel.refresh_action_state()
+    qtbot.mouseClick(panel.list.viewport(), Qt.MouseButton.LeftButton, pos=position)
+    assert len(clicked) == 1
+    assert not panel.navigate_button.isEnabled()

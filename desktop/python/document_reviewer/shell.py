@@ -68,6 +68,7 @@ from .review_workspace.browser import create_browser
 from .review_workspace.credential_store import WindowsConfluenceCredentialStore
 from .review_workspace.ports import ReferenceStorageError
 from .review_workspace.source_ui import SourcePanel
+from .review_workspace.word_lifecycle import WordCommentAnchor, navigate_word_comment
 from .review_workspace.word_native_ui import DetachedWord, NativeWordPane, WordExitJob
 from .workspace_preferences import WorkspacePreferences
 
@@ -721,6 +722,7 @@ class Workspace(QMainWindow):
             selected_anchor=lambda: None,
             navigate=None,
             source_path=lambda: path,
+            navigate_word=self._navigate_word_finding,
             operations=self.operations,
         )
         dock = QDockWidget("Remarques", self)
@@ -734,6 +736,35 @@ class Workspace(QMainWindow):
         panel.count_changed.connect(self._update_findings_count)
         self._update_findings_count(len(panel.findings))
         dock.setVisible(was_open)
+
+    def _navigate_word_finding(
+        self, finding: ReviewFinding, completed: Callable[[str], None]
+    ) -> None:
+        selection = self.current_selection
+        word = self.document
+        path, handle, owner = word.path, word.handle, word.attached_owner
+        excerpt = finding.anchor.excerpt if finding.anchor is not None else None
+        if (
+            selection is None
+            or finding.campaign_id != self.current_campaign
+            or finding.revision_id != selection.revision_id
+            or not finding.word_body
+            or not excerpt
+        ):
+            completed("Cette remarque ne correspond plus au DAL ouvert.")
+            return
+        if path is None or handle is None or owner is None or self.word_job is not None:
+            completed("Ouvrez ce DAL dans le panneau Word pour retrouver le passage.")
+            return
+        if self.review_layout.maximized not in (None, "document"):
+            self.review_layout.restore()
+        target = WordCommentAnchor(finding.reviewer.name, finding.word_body, excerpt)
+        self.operations.run(
+            "Localisation du passage dans Word",
+            partial(navigate_word_comment, path, handle, owner, target),
+            completed,
+            lambda: completed("Word n’a pas pu afficher ce passage."),
+        )
 
     def _update_findings_count(self, count: int) -> None:
         self.findings_action.setText(f"Remarques ({count})")
