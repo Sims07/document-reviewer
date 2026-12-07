@@ -23,7 +23,7 @@ from .domain import (
     ReviewFinding,
     export_order,
 )
-from .ports import ExportWriter, FindingRepository, ReviewerProfileStore
+from .ports import ExportWriter, FindingRepository, PartialWordComments, ReviewerProfileStore
 
 _VERSION_PATTERN = re.compile(r"(?:^|[^A-Za-z0-9])V(\d{1,2})(?![0-9])", re.IGNORECASE)
 
@@ -114,7 +114,12 @@ class ReviewFindings:
         manual = self.repository.list_for_dal(campaign_id, dal_id)
         if self.word_comments is None:
             return manual
-        word = self.word_comments(campaign_id, dal_id)
+        skipped = 0
+        try:
+            word = self.word_comments(campaign_id, dal_id)
+        except PartialWordComments as error:
+            word = list(error.findings)
+            skipped = error.skipped
         seen = {finding.id for finding in manual}
         for finding in word:
             if (
@@ -125,6 +130,8 @@ class ReviewFindings:
             ):
                 raise ValueError("Projection de commentaires Word invalide.")
             seen.add(finding.id)
+        if skipped:
+            raise PartialWordComments(tuple(manual + word), skipped)
         return manual + word
 
     def set_reviewer_profile(self, name: str) -> None:

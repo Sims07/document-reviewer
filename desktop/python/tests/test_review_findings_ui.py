@@ -613,3 +613,41 @@ def test_word_refresh_reads_date_optional_comments_and_diagnoses_read_errors(qtb
     assert panel.list.count() == 1
     assert panel.heading.text() == "1 au total"
     assert panel.export_button.isEnabled()
+
+
+def test_initial_partial_word_read_still_displays_readable_comments(qtbot, tmp_path):
+    source = tmp_path / "synthetic.docx"
+    write_copy(
+        source,
+        "Historique conservé",
+        extra_comments="<w:comment w:id='8' w:author='Alice'><w:p/></w:comment>",
+    )
+    store = SQLiteFindingStore(tmp_path / "findings.sqlite3")
+    service = ReviewFindings(
+        store,
+        store,
+        lambda: datetime(2026, 12, 2, tzinfo=UTC),
+        lambda campaign, dal: read_word_comments(source, campaign, dal, REVISION),
+    )
+    panel = ReviewFindingsPanel(
+        service,
+        OpenpyxlReadingSheetWriter(),
+        campaign_id=CAMPAIGN,
+        dal_id=DAL,
+        revision=lambda: REVISION,
+        selected_anchor=lambda: None,
+        navigate=None,
+        source_path=lambda: source,
+    )
+    qtbot.addWidget(panel)
+    assert panel.list.count() == 1
+    assert panel.list.item(0).text() == "Historique conservé"
+    assert panel.heading.text() == "Lecture incomplète"
+    assert "1 commentaire(s) Word non lisible(s)" in panel.status.text()
+    assert not panel.export_button.isEnabled()
+
+    write_copy(source, "Historique conservé")
+    panel.refresh_button.trigger()
+    assert panel.list.count() == 1
+    assert panel.heading.text() == "1 au total"
+    assert panel.export_button.isEnabled()
