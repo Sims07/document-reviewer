@@ -26,6 +26,7 @@ from PySide6.QtGui import (
     QWindowStateChangeEvent,
 )
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDockWidget,
     QFileDialog,
@@ -103,6 +104,7 @@ class Workspace(QMainWindow):
             database = app_data / "reviews.sqlite3"
         self.preferences = WorkspacePreferences(database.with_name("review-workspace.ini"))
         self.document = NativeWordPane(self.reopen_word, partial(self.maximize_panel, "document"))
+        self.document.open_separately = self.preferences.text("word/window") == "separate"
         self.document.released.connect(self._native_released)
         self.word_job: WordExitJob | None = None
         self.word_callbacks: tuple[Callable[[], None], Callable[[str], None]] | None = None
@@ -244,10 +246,34 @@ class Workspace(QMainWindow):
         self.stack.addWidget(review_page)
         self.setCentralWidget(self.stack)
         self.message = QLabel()
-        self.statusBar().addWidget(self.message)
+        self.statusBar().addWidget(self.message, 1)
+        if sys.platform == "win32":
+            self.word_mode_button = QCheckBox("Word séparé", self)
+            self.word_mode_button.setChecked(self.document.open_separately)
+            self.word_mode_button.setToolTip(
+                "Ouvrir les prochains DAL dans une fenêtre Word séparée, sans intégration."
+            )
+            self.word_mode_button.toggled.connect(self._set_word_window_mode)
+            self.statusBar().addPermanentWidget(self.word_mode_button)
         self._update_actions()
         self._restore_selection()
         self._native_minimize_hook = _install_windows_minimize_hook(self)
+
+    def _set_word_window_mode(self, separate: bool) -> None:
+        self.document.open_separately = separate
+        self.preferences.write("word/window", "separate" if separate else "embedded")
+        if not self.preferences.sync():
+            status(self.message, "Impossible de mémoriser le mode Word.", "error")
+            return
+        if separate and self.document.attached():
+            status(
+                self.message,
+                "Word séparé au prochain DAL. Pour celui-ci, choisissez « Détacher Word ».",
+            )
+        elif separate:
+            status(self.message, "Les prochains DAL s’ouvriront dans une fenêtre Word séparée.")
+        else:
+            status(self.message, "Intégration Word réactivée pour les prochains DAL.")
 
     def reopen_word(self) -> None:
         if self.current_id is not None:
@@ -269,12 +295,15 @@ class Workspace(QMainWindow):
             record_handled_exception(error, "workspace_navigation")
             status(self.message, "Impossible de relire le DAL enregistré.", "error")
             return False
+        previous = self.current_selection
         self.current_selection = DocumentSelection(
             item.item_id,
             DocumentRevisionId(item.revision.revision_id),
             item.name,
             item.document_version,
         )
+        if previous is None or previous.revision_id != self.current_selection.revision_id:
+            self.document.history.load(Path(item.source_path))
         self._update_actions(item.status)
         return True
 
@@ -595,6 +624,7 @@ class Workspace(QMainWindow):
             self.sources["confluence"].select_item(item_id, confluence)
         self.stack.setCurrentIndex(1)
         self._update_actions(item.status)
+        self.document.history.load(path)
         self.document.start(path)
 
     def return_to_campaign(self) -> None:
@@ -611,6 +641,7 @@ class Workspace(QMainWindow):
         self.current_id = None
         self.current_campaign = None
         self.current_selection = None
+        self.document.history.load(None)
         self.stack.setCurrentIndex(0)
         self.home.refresh_table()
         self._update_actions()
@@ -753,6 +784,9 @@ class Workspace(QMainWindow):
             or not excerpt
         ):
             completed("Cette remarque ne correspond plus au DAL ouvert.")
+            return
+        if word.opened_separately:
+            completed("Le saut au passage est réservé au panneau Word intégré.")
             return
         if path is None or handle is None or owner is None or self.word_job is not None:
             completed("Ouvrez ce DAL dans le panneau Word pour retrouver le passage.")

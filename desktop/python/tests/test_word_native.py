@@ -206,3 +206,56 @@ def test_external_word_close_releases_only_word(qtbot, monkeypatch, caplog):
         "word_native_container_released",
         "word_native_release_notified",
     ]
+
+
+def test_separate_word_opens_original_without_host_or_close_target(qtbot, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from document_reviewer.review_workspace import word_native_ui
+
+    pane = NativeWordPane(lambda: None, lambda: None)
+    qtbot.addWidget(pane)
+    source = tmp_path / "DAL fictif.docx"
+    source.write_bytes(b"synthetic DAL")
+    launched: list[str] = []
+    monkeypatch.setattr(word_native_ui, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(word_native_ui.os, "startfile", launched.append, raising=False)
+
+    def unexpected_native_operation(*_args, **_kwargs):
+        raise AssertionError("A separate Word window must not be managed by the host")
+
+    for name in ("open_document", "reattach_after_minimize", "windows", "attach"):
+        monkeypatch.setattr(pane, name, unexpected_native_operation)
+
+    pane.open_separately = True
+    pane.start(source)
+    assert launched == [str(source)]
+    assert pane.opened_separately
+    assert not pane.busy()
+    assert pane.foreign is None and pane.container is None
+    assert pane.save_close_target() is None
+    assert pane.reopen_action.isEnabled()
+    assert source.read_bytes() == b"synthetic DAL"
+
+
+def test_failed_separate_launch_remains_retryable(qtbot, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from document_reviewer.review_workspace import word_native_ui
+
+    pane = NativeWordPane(lambda: None, lambda: None)
+    qtbot.addWidget(pane)
+    source = tmp_path / "DAL fictif.docx"
+    source.touch()
+
+    def unavailable(_path):
+        raise OSError("sensitive path")
+
+    monkeypatch.setattr(word_native_ui, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(word_native_ui.os, "startfile", unavailable, raising=False)
+    pane.open_separately = True
+    pane.start(source)
+    assert not pane.opened_separately
+    assert pane.reopen_action.isEnabled()
+    assert "Impossible d’ouvrir" in pane.message.text()
+    assert "sensitive path" not in pane.message.text()

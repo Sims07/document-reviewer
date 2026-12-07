@@ -255,3 +255,46 @@ def test_invalid_word_entries_do_not_erase_readable_remarks_or_allow_export(tmp_
             writer=OpenpyxlReadingSheetWriter(),
         )
     assert not destination.exists()
+
+
+def test_partial_export_consent_is_bound_to_the_actual_file_snapshot(tmp_path):
+    campaign, dal = CampaignId(uuid4()), DalId(uuid4())
+    revision = DocumentRevisionId(uuid4())
+    source = tmp_path / "synthetic.docx"
+    broken_comment = "<w:comment w:id='8' w:author='Alice'><w:p/></w:comment>"
+    write_copy(source, "Commentaire lisible", extra_comments=broken_comment)
+    store = SQLiteFindingStore(tmp_path / "review.db")
+    service = ReviewFindings(
+        store,
+        store,
+        lambda: datetime.now(UTC),
+        lambda c, d: read_word_comments(source, c, d, revision),
+    )
+    with pytest.raises(PartialWordComments) as initial:
+        service.list_for_dal(campaign, dal)
+    output = tmp_path / "reading-sheet-partiel.xlsx"
+
+    def export() -> Path:
+        return service.export_dal(
+            campaign_id=campaign,
+            dal_id=dal,
+            source_filename="DAL_V1.docx",
+            destination=output,
+            writer=OpenpyxlReadingSheetWriter(),
+            confirmed_partial=initial.value.snapshot,
+        )
+
+    # The visible text and skipped count are unchanged, but the file is a different snapshot.
+    with ZipFile(source, "a") as archive:
+        archive.writestr("word/styles.xml", "<styles/>")
+    with pytest.raises(PartialWordComments) as changed:
+        export()
+    assert changed.value.findings == initial.value.findings
+    assert changed.value.skipped == initial.value.skipped
+    assert changed.value.snapshot.file_sha256 != initial.value.snapshot.file_sha256
+    assert not output.exists()
+
+    write_copy(source, "Commentaire lisible")
+    with pytest.raises(ValueError):
+        export()
+    assert not output.exists()

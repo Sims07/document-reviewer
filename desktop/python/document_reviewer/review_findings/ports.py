@@ -1,5 +1,6 @@
 """Ports owned by the review-findings context."""
 
+from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 from typing import Protocol
@@ -36,13 +37,33 @@ class WordCommentsError(OSError):
         self.code = code
 
 
+@dataclass(frozen=True)
+class PartialWordSnapshot:
+    """Immutable readable rows and the exact DOCX bytes approved for partial export."""
+
+    findings: tuple[ReviewFinding, ...]
+    skipped: int
+    file_sha256: str
+
+    def __post_init__(self) -> None:
+        if self.skipped <= 0:
+            raise ValueError("A partial Word read must have skipped comments")
+
+
 class PartialWordComments(WordCommentsError):
     """Readable remarks from this revision; callers must not export them as complete."""
 
-    def __init__(self, findings: tuple[ReviewFinding, ...], skipped: int) -> None:
+    def __init__(self, findings: tuple[ReviewFinding, ...], skipped: int, file_sha256: str) -> None:
         super().__init__(WordCommentsErrorCode.METADATA)
-        self.findings = findings
-        self.skipped = skipped
+        self.snapshot = PartialWordSnapshot(findings, skipped, file_sha256)
+
+    @property
+    def findings(self) -> tuple[ReviewFinding, ...]:
+        return self.snapshot.findings
+
+    @property
+    def skipped(self) -> int:
+        return self.snapshot.skipped
 
 
 class FindingRepository(Protocol):
@@ -116,6 +137,7 @@ class ReviewFindingService(Protocol):
         overwrite: bool = False,
         bo_fo_override: str | None = None,
         version_override: str | None = None,
+        confirmed_partial: PartialWordSnapshot | None = None,
     ) -> Path: ...
 
     def export_campaign(

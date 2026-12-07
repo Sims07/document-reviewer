@@ -23,7 +23,13 @@ from .domain import (
     ReviewFinding,
     export_order,
 )
-from .ports import ExportWriter, FindingRepository, PartialWordComments, ReviewerProfileStore
+from .ports import (
+    ExportWriter,
+    FindingRepository,
+    PartialWordComments,
+    PartialWordSnapshot,
+    ReviewerProfileStore,
+)
 
 _VERSION_PATTERN = re.compile(r"(?:^|[^A-Za-z0-9])V(\d{1,2})(?![0-9])", re.IGNORECASE)
 
@@ -114,12 +120,12 @@ class ReviewFindings:
         manual = self.repository.list_for_dal(campaign_id, dal_id)
         if self.word_comments is None:
             return manual
-        skipped = 0
+        partial = None
         try:
             word = self.word_comments(campaign_id, dal_id)
         except PartialWordComments as error:
             word = list(error.findings)
-            skipped = error.skipped
+            partial = error.snapshot
         seen = {finding.id for finding in manual}
         for finding in word:
             if (
@@ -130,8 +136,8 @@ class ReviewFindings:
             ):
                 raise ValueError("Projection de commentaires Word invalide.")
             seen.add(finding.id)
-        if skipped:
-            raise PartialWordComments(tuple(manual + word), skipped)
+        if partial is not None:
+            raise PartialWordComments(tuple(manual + word), partial.skipped, partial.file_sha256)
         return manual + word
 
     def set_reviewer_profile(self, name: str) -> None:
@@ -165,15 +171,26 @@ class ReviewFindings:
         overwrite: bool = False,
         bo_fo_override: str | None = None,
         version_override: str | None = None,
+        confirmed_partial: PartialWordSnapshot | None = None,
     ) -> Path:
         if destination.exists() and not overwrite:
             raise DestinationExistsError(str(destination))
-        findings = self.list_for_dal(campaign_id, dal_id)
+        skipped = 0
+        try:
+            findings = self.list_for_dal(campaign_id, dal_id)
+        except PartialWordComments as error:
+            if not error.findings or error.snapshot != confirmed_partial:
+                raise
+            findings, skipped = list(error.findings), error.skipped
+        else:
+            if confirmed_partial is not None:
+                raise ValueError("Lecture modifiée depuis la confirmation de l’export partiel.")
         sheet = build_reading_sheet(
             findings,
             source_filename=source_filename,
             bo_fo_override=bo_fo_override,
             version_override=version_override,
+            skipped_word_comments=skipped,
         )
         return writer.write(sheet, destination, overwrite=overwrite)
 
@@ -208,6 +225,7 @@ def build_reading_sheet(
     source_filename: str,
     bo_fo_override: str | None = None,
     version_override: str | None = None,
+    skipped_word_comments: int = 0,
 ) -> ReadingSheet:
     name = Path(source_filename).name
     inferred_bo_fo = "BO" if "BO" in name.upper() else "FO" if "FO" in name.upper() else "NA"
@@ -233,7 +251,7 @@ def build_reading_sheet(
         )
         for index, finding in enumerate(ordered, start=1)
     )
-    return ReadingSheet(ReadingSheetMetadata(bo_fo, version), rows)
+    return ReadingSheet(ReadingSheetMetadata(bo_fo, version), rows, skipped_word_comments)
 
 
 def _format_location(finding: ReviewFinding) -> str:

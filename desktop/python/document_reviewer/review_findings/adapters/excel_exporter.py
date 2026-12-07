@@ -5,6 +5,7 @@ import tempfile
 from pathlib import Path
 
 from openpyxl import Workbook, load_workbook
+from openpyxl.comments import Comment
 from openpyxl.styles import Alignment, Font
 from openpyxl.utils import get_column_letter
 
@@ -82,6 +83,25 @@ class OpenpyxlReadingSheetWriter:
             worksheet.column_dimensions["I"].width or 18, 42
         )
 
+        expected_sheets = ["Detail"]
+        if sheet.skipped_word_comments:
+            info_name = "Informations"
+            info = workbook.create_sheet(info_name)
+            info["A1"] = "Fiche de lecture partielle"
+            info["A1"].font = Font(bold=True, size=14)
+            info.append(("Remarques incluses", len(sheet.rows)))
+            info.append(("Commentaires Word non lus", sheet.skipped_word_comments))
+            info.append(("Les commentaires Word non lus ne figurent pas dans la fiche.",))
+            info.column_dimensions["A"].width = 65
+            info.column_dimensions["B"].width = 15
+            worksheet["A1"].comment = Comment(
+                f"Fiche partielle : {len(sheet.rows)} remarques incluses, "
+                f"{sheet.skipped_word_comments} commentaires Word non lus. "
+                "Voir la feuille Informations.",
+                "Document Reviewer",
+            )
+            expected_sheets.append(info_name)
+
         temporary_path: Path | None = None
         reserved_destination = False
         try:
@@ -99,8 +119,15 @@ class OpenpyxlReadingSheetWriter:
             # Reopen the final file to catch corrupt or incomplete writes before reporting success.
             reopened = load_workbook(destination, read_only=True, data_only=False)
             try:
-                if reopened.sheetnames != ["Detail"]:
+                if reopened.sheetnames != expected_sheets:
                     raise ExcelExportError("The exported workbook has an unexpected sheet layout")
+                if sheet.skipped_word_comments:
+                    info = reopened["Informations"]
+                    if (
+                        info["B2"].value != len(sheet.rows)
+                        or info["B3"].value != sheet.skipped_word_comments
+                    ):
+                        raise ExcelExportError("Missing or incorrect partial-export counts")
             finally:
                 reopened.close()
             return destination

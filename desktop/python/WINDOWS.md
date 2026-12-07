@@ -46,6 +46,17 @@ qu’il disparaît en cas de refus et qu’un DAL déjà fermé ne déclenche pa
 
 Le DAL ouvre ses deux références lors de la reprise de la relecture. L’icône de lien dans chaque panneau ouvre l’adresse ; les commandes précédentes, suivantes et de zoom sont dans le menu « ⋯ ». Les badges reflètent l’état du lien enregistré. Le menu « ⋯ », puis « Paramètres avancés · Accès au référentiel », permet de revoir les sites approuvés. En cas de session expirée, terminez la connexion puis utilisez « Revenir à la page associée ». En cas d’échec de restauration, vérifiez l’accès et réessayez. La référence enregistrée reste disponible.
 
+**Word dans une fenêtre séparée.** Si l’application se ferme ou devient instable avec Word intégré,
+activez **Word séparé** dans la barre du bas avant d’ouvrir un DAL. Le choix est mémorisé ;
+cliquez de nouveau pour remettre l’intégration. Le DAL original s’ouvre dans Word sans être intégré
+à l’application. Si un DAL est déjà intégré au moment du changement, choisissez **Détacher Word**
+dans le menu de son panneau ; le nouveau réglage s’applique aux prochaines ouvertures.
+
+Dans ce mode, Word reste ouvert lorsque vous changez de DAL ou quittez Document Reviewer.
+Enregistrez le DAL dans Word avant **Actualiser les remarques** ou **Terminer et suivant**.
+Les remarques enregistrées sont toujours lisibles et exportables ; le saut automatique vers un
+passage est réservé à Word intégré.
+
 **Réduire Document Reviewer avec Word ouvert.** Word est détaché avant la réduction et reste ouvert sur le DAL original. Rien n’est fermé ni enregistré à votre place. Au retour, choisissez **Rouvrir dans Word** dans les actions du panneau Word pour réintégrer la fenêtre si elle correspond toujours au même document. Si le détachement est refusé, la réduction est annulée : détachez Word avant de réessayer.
 
 **Connexion Confluence facultative.** Si votre entreprise autorise la mémorisation, ouvrez la page de connexion dans le panneau Confluence, puis **⋯ → Mémoriser la connexion Confluence…**. Vérifiez l’adresse, saisissez l’identifiant et le mot de passe dans la fenêtre locale, puis cliquez sur « Enregistrer dans le coffre Windows ». Un message confirme la mémorisation. La même page de connexion, y compris les deux variantes natives de la même instance Confluence, est ensuite préremplie quand son formulaire est reconnu ; cliquez vous-même sur le bouton de connexion. Si le formulaire apparaît tardivement, utilisez **⋯ → Préremplir la connexion Confluence**.
@@ -159,3 +170,9 @@ Les commentaires Word enregistrés restent lisibles si Word n’a pas renseigné
 La fiche Excel laisse alors la date vide. Si le DOCX ne peut pas être lu entièrement, le
 panneau indique le type d’échec et un code `DOCX-…` que vous pouvez transmettre seul.
 L’export ne reprend pas une liste de commentaires incomplète.
+
+En cas de lecture partielle, les commentaires lisibles restent consultables. Leur accès
+au passage Word reste possible si le lien peut être vérifié. Pour un DAL, **Exporter
+la fiche partielle…** confirme le nombre d’entrées exclues et ajoute une feuille
+« Informations » au classeur, sans modifier la feuille Detail. Un fichier inaccessible
+ou une campagne incomplète ne sont pas exportés de cette manière.

@@ -20,6 +20,7 @@ from ..design_system import (
     status,
 )
 from ..diagnostics import LOG, record_handled_exception
+from .history_ui import HistoryPreview
 from .word_lifecycle import WordSaveCloseResult, save_and_close_word
 
 
@@ -81,6 +82,8 @@ class NativeWordPane(QWidget):
         self.foreign: QWindow | None = None
         self.container: QWidget | None = None
         self.path: Path | None = None
+        self.open_separately = False
+        self.opened_separately = False
         self.previous: set[int] = set()
         self.deadline = 0.0
         self.confirm_deadline = 0.0
@@ -111,6 +114,8 @@ class NativeWordPane(QWidget):
         layout.setSpacing(3)
         layout.addWidget(self.toolbar)
         layout.addWidget(self.message)
+        self.history = HistoryPreview()
+        layout.addWidget(self.history)
         self.opening_indicator = ActivityIndicator()
         layout.addWidget(self.opening_indicator)
         self.host = QWidget()
@@ -137,8 +142,34 @@ class NativeWordPane(QWidget):
             self.fail("Le DAL DOCX est introuvable.")
             return
         self.reopen_action.setEnabled(False)
+        self.opened_separately = False
+        self.toolbar.set_badge("")
+        if self.open_separately:
+            self.open_document_separately(path)
+            return
         if not self.reattach_after_minimize(path):
             self.open_document(path)
+
+    def open_document_separately(self, path: Path) -> None:
+        # The Word window belongs to the user in this mode. Do not locate, wrap,
+        # reparent, save or otherwise control any native Office window.
+        try:
+            os.startfile(str(path))
+        except (OSError, RuntimeError) as error:
+            record_handled_exception(error, "word_open")
+            self.fail("Impossible d’ouvrir le DAL dans une fenêtre Word séparée.")
+            return
+        self.path = path
+        self.opened_separately = True
+        self.toolbar.set_badge("Séparé", VisualState.SUCCESS)
+        self.reopen_action.setEnabled(True)
+        status(
+            self.message,
+            "DAL ouvert dans une fenêtre Word séparée. Enregistrez-le dans Word "
+            "avant d’actualiser les remarques ou de terminer la relecture. "
+            "Document Reviewer ne ferme pas cette fenêtre.",
+        )
+        LOG.info("word_external_open_requested")
 
     def reattach_after_minimize(self, path: Path) -> bool:
         detached = self.detached_for_minimize
