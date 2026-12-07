@@ -496,6 +496,15 @@ class CampaignHome(QWidget):
         if self.current_campaign is not None:
             self.export_campaign.emit(self.current_campaign)
 
+    def select_item(self, item_id: UUID) -> None:
+        # Use the cell identity: sorting can change the visible row indices.
+        for row in range(self.table.rowCount()):
+            cell = self.table.item(row, 0)
+            if cell is not None and cell.data(Qt.ItemDataRole.UserRole) == str(item_id):
+                self.table.selectRow(row)
+                self.table.scrollToItem(cell)
+                return
+
     def open_selected(self) -> None:
         selected = self.table.selectedItems()
         if not selected:
