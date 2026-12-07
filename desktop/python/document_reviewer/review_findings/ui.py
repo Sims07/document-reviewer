@@ -50,6 +50,7 @@ from .domain import (
 )
 from .ports import (
     ExportWriter,
+    PartialWordComments,
     PersistenceError,
     ReviewFindingService,
     WordCommentsError,
@@ -305,6 +306,16 @@ class ReviewFindingsPanel(QWidget):
     def refresh(self) -> bool:
         try:
             self.findings = self.service.list_for_dal(self.campaign_id, self.dal_id)
+        except PartialWordComments as error:
+            self.findings = list(error.findings)
+            self._read_complete = False
+            self.refresh_table()
+            self.count_changed.emit(len(self.findings))
+            return self._reading_failed(
+                f"{len(self.findings)} remarque(s) affichée(s), "
+                f"{error.skipped} commentaire(s) Word non lisible(s). "
+                "Export suspendu pour éviter une fiche incomplète. (DOCX-METADATA)"
+            )
         except WordCommentsError as error:
             return self._reading_failed(f"{_WORD_READ_HELP[error.code]} ({error.code})")
         except (PersistenceError, OSError, ValueError):

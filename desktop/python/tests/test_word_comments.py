@@ -11,8 +11,17 @@ from document_reviewer.review_findings.adapters.excel_exporter import OpenpyxlRe
 from document_reviewer.review_findings.adapters.sqlite_store import SQLiteFindingStore
 from document_reviewer.review_findings.adapters.word_comments import read_word_comments
 from document_reviewer.review_findings.application import ReviewFindings
-from document_reviewer.review_findings.domain import FindingOrigin, FindingPriority, ReviewFinding
-from document_reviewer.review_findings.ports import WordCommentsError, WordCommentsErrorCode
+from document_reviewer.review_findings.domain import (
+    FindingOrigin,
+    FindingPriority,
+    Reviewer,
+    ReviewFinding,
+)
+from document_reviewer.review_findings.ports import (
+    PartialWordComments,
+    WordCommentsError,
+    WordCommentsErrorCode,
+)
 from document_reviewer.review_workspace.api import DocumentRevisionId
 
 NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -22,7 +31,9 @@ DATE_UTC_NS = "http://schemas.microsoft.com/office/word/2023/wordml/word16du"
 LEGACY_TIME = "w:date='2026-12-04T08:00:00Z'"
 
 
-def write_copy(path: Path, text: str | None, *, date: str = LEGACY_TIME) -> None:
+def write_copy(
+    path: Path, text: str | None, *, date: str = LEGACY_TIME, extra_comments: str = ""
+) -> None:
     marker_start = "<w:commentRangeStart w:id='7'/>" if text is not None else ""
     marker_end = "<w:commentRangeEnd w:id='7'/>" if text is not None else ""
     body = f"<w:p>{marker_start}<w:r><w:t>Passage</w:t></w:r>{marker_end}</w:p>"
@@ -34,7 +45,8 @@ def write_copy(path: Path, text: str | None, *, date: str = LEGACY_TIME) -> None
             metadata = f"w:id='7' w:author='Alice' {date}"
             comment = f"<w:comment {metadata}>{content}</w:comment>"
             comments = (
-                f"<w:comments xmlns:w='{NS}' xmlns:w16du='{DATE_UTC_NS}'>{comment}</w:comments>"
+                f"<w:comments xmlns:w='{NS}' xmlns:w16du='{DATE_UTC_NS}'>"
+                f"{comment}{extra_comments}</w:comments>"
             )
             archive.writestr("word/comments.xml", comments)
 
@@ -185,3 +197,61 @@ def test_reader_reports_inaccessible_file_without_revealing_the_path(tmp_path):
         )
     assert failure.value.code is WordCommentsErrorCode.ACCESS
     assert "private-path-sentinel" not in str(failure.value)
+
+
+def test_invalid_word_entries_do_not_erase_readable_remarks_or_allow_export(tmp_path):
+    campaign, dal = CampaignId(uuid4()), DalId(uuid4())
+    revision = DocumentRevisionId(uuid4())
+    path = tmp_path / "synthetic.docx"
+    write_copy(
+        path,
+        "Commentaire lisible",
+        extra_comments=(
+            "<w:comment w:id='8' w:author='Alice'><w:p/></w:comment>"
+            "<w:comment w:id='9'><w:p><w:r><w:t>Sans auteur</w:t></w:r></w:p></w:comment>"
+            "<w:comment w:id='10' w:author='Alice'><w:p><w:r><w:t>Doublon</w:t></w:r></w:p>"
+            "</w:comment>"
+            "<w:comment w:id='10' w:author='Alice'><w:p><w:r><w:t>Autre</w:t></w:r></w:p>"
+            "</w:comment>"
+            "<w:comment w:id='11' w:author='Alice'><w:p><w:r><w:t>Réponse</w:t></w:r></w:p>"
+            "</w:comment>"
+        ),
+    )
+    store = SQLiteFindingStore(tmp_path / "review.db")
+    service = ReviewFindings(
+        store,
+        store,
+        lambda: datetime.now(UTC),
+        lambda c, d: read_word_comments(path, c, d, revision),
+    )
+    store.save(
+        ReviewFinding.create(
+            campaign_id=campaign,
+            dal_id=dal,
+            revision_id=revision,
+            reviewer=Reviewer("Relecteur"),
+            created_at=datetime.now(UTC),
+            text="Remarque locale",
+            priority=None,
+            jira_reference=None,
+            anchor=None,
+        )
+    )
+    with pytest.raises(PartialWordComments) as failure:
+        service.list_for_dal(campaign, dal)
+    assert failure.value.skipped == 4
+    assert [f.text for f in failure.value.findings] == [
+        "Remarque locale",
+        "Commentaire lisible",
+        "Réponse",
+    ]
+    destination = tmp_path / "incomplete.xlsx"
+    with pytest.raises(PartialWordComments):
+        service.export_dal(
+            campaign_id=campaign,
+            dal_id=dal,
+            source_filename="DAL_V1.docx",
+            destination=destination,
+            writer=OpenpyxlReadingSheetWriter(),
+        )
+    assert not destination.exists()

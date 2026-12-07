@@ -36,6 +36,15 @@ class WordCommentsError(OSError):
         self.code = code
 
 
+class PartialWordComments(WordCommentsError):
+    """Readable remarks from this revision; callers must not export them as complete."""
+
+    def __init__(self, findings: tuple[ReviewFinding, ...], skipped: int) -> None:
+        super().__init__(WordCommentsErrorCode.METADATA)
+        self.findings = findings
+        self.skipped = skipped
+
+
 class FindingRepository(Protocol):
     def save(self, finding: ReviewFinding) -> None: ...
 
