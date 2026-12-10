@@ -138,6 +138,7 @@ class Workspace(QMainWindow):
                 partial(self.references.save_source_origins, kind),
                 partial(self.save_source_zoom, kind),
                 partial(self.maximize_panel, kind),
+                adr_catalog=self.references if kind == "confluence" else None,
                 credential_store=(
                     WindowsConfluenceCredentialStore()
                     if kind == "confluence" and sys.platform == "win32"
@@ -633,7 +634,9 @@ class Workspace(QMainWindow):
             status(self.message, "Impossible de lire les références. Rouvrez ce DAL.", "error")
         else:
             self.sources["megaopex"].select_item(item_id, megaopex)
-            self.sources["confluence"].select_item(item_id, confluence)
+            self.sources["confluence"].select_version_item(
+                item_id, confluence, campaign.version_id if campaign is not None else None
+            )
         self.stack.setCurrentIndex(1)
         self._update_actions(item.status)
         self.document.history.load(path)
@@ -642,6 +645,7 @@ class Workspace(QMainWindow):
         self.document.start(path)
         separate = self.document.opened_separately
         self.review_layout.set_word_separate(separate)
+        self.document.history.set_inline(separate)
         if separate and not self.message.text():
             status(self.message, "Word est ouvert à part. Enregistrez le DAL dans Word.")
 

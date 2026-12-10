@@ -31,6 +31,15 @@ class ConfluenceReference(DocumentReference):
 
 
 @dataclass(frozen=True)
+class VersionAdr:
+    """An explicitly associated Confluence page scoped to a product version."""
+
+    adr_id: UUID
+    label: str
+    url: str
+
+
+@dataclass(frozen=True)
 class ReferenceAssociation:
     item_id: UUID
     megaopex: MegaOpexReference | None = None

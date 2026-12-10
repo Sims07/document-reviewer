@@ -57,6 +57,14 @@ Confluence** ou **Confluence seul**, sans recharger les pages ni modifier la dis
 de Word intégré. Le choix reste mémorisé. L’aperçu de la dernière révision reste dans
 l’en-tête du DAL et le menu **⋯** de relecture permet de rouvrir Word.
 
+Dans **Confluence**, utilisez **Associer un ADR** pour saisir un intitulé et une adresse
+HTTPS. Les onglets sont partagés entre les DAL de la même version du produit.
+**Page du DAL** conserve l’ancienne association. Les actions de gestion du bandeau
+ADR permettent de modifier ou retirer un lien, sans modifier la page Confluence.
+Seule la page de l’onglet sélectionné se charge ; changer d’onglet rouvre sa page
+associée dans la même session Confluence. L’objet de la dernière révision apparaît
+dans l’en-tête en mode Word séparé ; les objets longs se déplient sur place.
+
 Word reste ouvert lorsque vous changez de DAL ou quittez Document Reviewer.
 Enregistrez le DAL dans Word avant **Actualiser les remarques** ou **Terminer et suivant**.
 Les remarques enregistrées sont toujours lisibles et exportables ; le saut automatique vers un

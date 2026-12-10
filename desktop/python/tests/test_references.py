@@ -149,3 +149,37 @@ def test_primary_origin_migration_keeps_approved_sites(tmp_path):
     store.save_source_origins("megaopex", extra, primary)
     assert SQLiteReferenceCatalog(database).source_access("megaopex") == (primary, extra)
     assert store.source_access("confluence") == (None, set())
+
+
+def test_version_adrs_are_local_ordered_and_separate_from_dal_references(tmp_path):
+    from document_reviewer.review_workspace.api import VersionAdr
+
+    path = tmp_path / "reviews.sqlite3"
+    catalog = SQLiteReferenceCatalog(path)
+    version, other_version, dal = uuid4(), uuid4(), uuid4()
+    previous = "https://example.invalid/dal"
+    catalog.save_reference("confluence", dal, previous, "DAL")
+    a = VersionAdr(uuid4(), "Premier ADR", "https://example.invalid/adr?pageId=101")
+    b = VersionAdr(uuid4(), "Second ADR", "https://example.invalid/adr?pageId=102")
+    catalog.save_version_adr(version, a)
+    catalog.save_version_adr(version, b)
+    catalog.save_version_adr(other_version, a)
+    reopened = SQLiteReferenceCatalog(path)
+    assert reopened.version_adrs(version) == (a, b)
+    assert reopened.version_adrs(other_version) == (a,)
+    renamed = VersionAdr(a.adr_id, "ADR renommé", a.url)
+    reopened.save_version_adr(version, renamed)
+    assert catalog.version_adrs(version) == (renamed, b)
+    for invalid_url in (
+        a.url,
+        "http://example.invalid/adr",
+        "https://example.invalid/login.action",
+        "https://example.invalid/adr?token=synthetique",
+    ):
+        with pytest.raises(ValueError):
+            reopened.save_version_adr(version, VersionAdr(uuid4(), "Ne pas garder", invalid_url))
+    reopened.remove_version_adr(other_version, b.adr_id)
+    assert reopened.version_adrs(version) == (renamed, b)
+    reopened.remove_version_adr(version, b.adr_id)
+    assert reopened.version_adrs(version) == (renamed,)
+    assert reopened.references(dal) == (None, previous)

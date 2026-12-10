@@ -13,6 +13,7 @@ from zipfile import BadZipFile, ZipFile
 from defusedxml.common import DefusedXmlException
 from defusedxml.ElementTree import fromstring
 
+from .api import VersionAdr
 from .local_file import read_limited
 from .navigation import stable_reference
 from .ports import DocumentError, ReferenceStorageError
@@ -44,7 +45,7 @@ class SQLiteReferenceCatalog:
             if row is None:
                 db.execute("INSERT INTO workspace_schema VALUES (0)")
                 row = (0,)
-            if row[0] > 3:
+            if row[0] > 4:
                 raise RuntimeError("La base de relecture provient d’une version plus récente.")
             if row[0] < 1:
                 db.execute("""CREATE TABLE review_references (
@@ -66,7 +67,12 @@ class SQLiteReferenceCatalog:
                     "CREATE UNIQUE INDEX source_primary_origin ON source_origins(kind) "
                     "WHERE is_primary = 1"
                 )
-                db.execute("UPDATE workspace_schema SET version=3")
+            if row[0] < 4:
+                db.execute("""CREATE TABLE version_adrs (
+                    version_id TEXT NOT NULL, adr_id TEXT NOT NULL,
+                    label TEXT NOT NULL, url TEXT NOT NULL,
+                    PRIMARY KEY(version_id, adr_id), UNIQUE(version_id, url))""")
+                db.execute("UPDATE workspace_schema SET version=4")
 
     @contextmanager
     def _transaction(self) -> Iterator[sqlite3.Connection]:
@@ -113,6 +119,45 @@ class SQLiteReferenceCatalog:
                 ).fetchall()
             )
         return rows.get("megaopex"), rows.get("confluence")
+
+    def version_adrs(self, version_id: UUID) -> tuple[VersionAdr, ...]:
+        with self._transaction() as db:
+            rows = db.execute(
+                "SELECT adr_id,label,url FROM version_adrs WHERE version_id=? ORDER BY rowid",
+                (str(version_id),),
+            ).fetchall()
+            return tuple(VersionAdr(UUID(adr_id), label, url) for adr_id, label, url in rows)
+
+    def save_version_adr(self, version_id: UUID, adr: VersionAdr) -> None:
+        label = " ".join(adr.label.split())
+        if not label or len(label) > 100:
+            raise ValueError("Saisissez un intitulé de 1 à 100 caractères.")
+        url = stable_reference(adr.url)
+        if len(url) > 4096:
+            raise ValueError("L’adresse est trop longue.")
+        with self._transaction() as db:
+            db.execute("BEGIN IMMEDIATE")
+            existing = db.execute(
+                "SELECT adr_id,url FROM version_adrs WHERE version_id=?", (str(version_id),)
+            ).fetchall()
+            key = str(adr.adr_id)
+            if any(other_id != key and other_url == url for other_id, other_url in existing):
+                raise ValueError("Cette page est déjà associée à la version.")
+            if len(existing) >= 24 and not any(other_id == key for other_id, _ in existing):
+                raise ValueError("La version accepte au maximum 24 ADR.")
+            db.execute(
+                """INSERT INTO version_adrs VALUES(?,?,?,?)
+                ON CONFLICT(version_id,adr_id) DO UPDATE SET
+                    label=excluded.label,url=excluded.url""",
+                (str(version_id), key, label, url),
+            )
+
+    def remove_version_adr(self, version_id: UUID, adr_id: UUID) -> None:
+        with self._transaction() as db:
+            db.execute(
+                "DELETE FROM version_adrs WHERE version_id=? AND adr_id=?",
+                (str(version_id), str(adr_id)),
+            )
 
     def source_access(self, kind: str) -> tuple[tuple[str, int] | None, set[tuple[str, int]]]:
         with self._transaction() as db:

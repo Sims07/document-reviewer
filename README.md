@@ -39,6 +39,8 @@ Le dépôt public contient uniquement du code et des exemples synthétiques. Ne 
 
 Dans la relecture, le menu « ⋯ » permet de choisir le triptyque ou de comparer le DAL à un seul référentiel. Chaque panneau dispose d’une commande de maximisation, avec retour par Échap. Les barres compactes donnent accès aux adresses, au zoom et aux associations. Les dispositions, les zooms et les autorisations HTTPS approuvées sont mémorisés localement. Le [guide Windows](desktop/python/WINDOWS.md) détaille les réglages de connexion.
 
+Le panneau Confluence ouvre en onglets les ADR associés à la version du produit, séparément de la page liée au DAL. En mode Word séparé, l’objet de la dernière révision reste lisible sur place. Voir [ADR-0014](docs/adr/0014-version-confluence-adr-tabs.md).
+
 Les remarques architecturales restent elles aussi dans SQLite locale, associées au DAL et à sa révision. Le panneau de relecture permet d’exporter une FDL par DAL ou les FDL individuelles d’une campagne en XLSX compatible avec la macro historique. Les exports ne sont ni consolidés ni envoyés automatiquement. Voir [ADR-0009](docs/adr/0009-review-findings-storage-and-export.md).
 
 ## Expérimentation desktop

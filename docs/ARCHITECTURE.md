@@ -58,3 +58,8 @@ La disposition de relecture dépend du mode d’ouverture réellement utilisé p
 Avec Word séparé, elle masque le panneau Word et mémorise le choix des référentiels
 indépendamment du mode intégré. Les vues web existantes ne sont ni recréées ni
 renaviguées par le changement de disposition.
+
+Les ADR Confluence sont des associations locales par version de produit, stockées
+séparément des liens par DAL. Les onglets réutilisent le profil WebEngine Confluence,
+avec isolation des historiques et les mêmes règles de navigation.
+Voir [ADR-0014](adr/0014-version-confluence-adr-tabs.md).
