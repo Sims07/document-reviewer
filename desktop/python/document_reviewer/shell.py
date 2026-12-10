@@ -201,7 +201,6 @@ class Workspace(QMainWindow):
         self.reopen_separate_word_action = self.toolbar.command(
             "Rouvrir dans Word séparé", self.reopen_word
         )
-        self.reopen_separate_word_action.setVisible(False)
         for arrangement, label in self.review_layout.all_choices().items():
             action = self.toolbar.command(
                 f"Disposition · {label}", partial(self.review_layout.select, arrangement)
@@ -470,6 +469,8 @@ class Workspace(QMainWindow):
         active = self.review_layout.maximized
         self.escape.setEnabled(active is not None and self.stack.currentIndex() == 1)
         self.restore_layout_action.setVisible(active is not None)
+        self.reopen_separate_word_action.setVisible(self.review_layout.word_separate)
+        self.toolbar.set_compact(self.toolbar.compact)
         buttons = {"document": self.document.maximize_action}
         buttons.update((key, panel.maximize_action) for key, panel in self.sources.items())
         for key, action in buttons.items():
@@ -641,7 +642,6 @@ class Workspace(QMainWindow):
         self.document.start(path)
         separate = self.document.opened_separately
         self.review_layout.set_word_separate(separate)
-        self.reopen_separate_word_action.setVisible(separate)
         if separate and not self.message.text():
             status(self.message, "Word est ouvert à part. Enregistrez le DAL dans Word.")
 

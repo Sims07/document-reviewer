@@ -1235,7 +1235,13 @@ def test_separate_word_layout_uses_references_and_remembers_confluence_only(
     workspace.reopen_word()
     assert launched == [str(source)]
     assert not workspace.document.isVisible()
-    assert workspace.reopen_separate_word_action.isVisible()
+    assert workspace.reopen_separate_word_action in workspace.toolbar.menu.actions()
+    assert workspace.arrangement_actions[ReviewArrangement.CONFLUENCE_ONLY] in (
+        workspace.toolbar.menu.actions()
+    )
+    assert workspace.arrangement_actions[ReviewArrangement.DOCUMENT] not in (
+        workspace.toolbar.menu.actions()
+    )
     assert workspace.arrangement_picker.currentText() == "MegaOPEX et Confluence"
     assert workspace.arrangement_picker.count() == 2
     assert all(panel.isVisible() for panel in workspace.sources.values())
