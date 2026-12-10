@@ -18,11 +18,13 @@ from types import TracebackType
 LOG = logging.getLogger("document_reviewer.diagnostics")
 _EVENT = re.compile(
     r"(?:session_started|session_closed|previous_session_interrupted|python_exception|"
+    r"gui_loop_entered|gui_about_to_quit|gui_loop_returned code=-?[0-9]{1,10}|"
     r"word_external_open_requested|"
     r"word_detached_for_minimize|word_minimize_blocked|word_minimize_hook_unavailable|"
     r"word_native_(?:window_lost|container_released|release_notified)|"
     r"window_(?:minimized|restored|close_requested|close_accepted) "
-    r"word=(?:attached|opening|inactive)|"
+    r"word=(?:attached|opening|inactive|separate_mode)"
+    r"(?: source=(?:qt_spontaneous|application))?|"
     r"web_js_warning|web_js_error|preview_js_warning|preview_js_error|"
     r"(?:web|preview)_renderer_exit reason=[0-9]+ code=-?[0-9]+)"
 )

@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 from .desktop_shortcut import ShortcutError, create_desktop_shortcut
 from .diagnostics import (
+    LOG,
     export_diagnostics,
     export_python_trace,
     local_diagnostics,
@@ -100,10 +101,16 @@ def run_gui(database: Path, *, diagnostics: bool, smoke: bool) -> int:
         add_desktop_help(
             window, database.parent / "diagnostics" if diagnostics else None, shortcut_root
         )
+    if diagnostics:
+        app.aboutToQuit.connect(lambda: LOG.info("gui_about_to_quit"))
     window.show()
     if smoke:
         QTimer.singleShot(0, window.close)
+    if diagnostics:
+        LOG.info("gui_loop_entered")
     result = app.exec()
+    if diagnostics:
+        LOG.info("gui_loop_returned code=%d", result)
     del window
     del profiles
     return result
