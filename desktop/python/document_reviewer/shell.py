@@ -198,16 +198,15 @@ class Workspace(QMainWindow):
         self.arrangement_picker = QComboBox()
         self.arrangement_picker.setAccessibleName("Disposition des panneaux")
         self.arrangement_picker.setProperty("dashboardControl", True)
-        for arrangement, label in (
-            (ReviewArrangement.TRIPTYCH, "Disposition · Triptyque"),
-            (ReviewArrangement.DOCUMENT, "Disposition · Lecture du DAL"),
-            (ReviewArrangement.MEGAOPEX, "Disposition · Comparer DAL et MegaOPEX"),
-            (ReviewArrangement.CONFLUENCE, "Disposition · Comparer DAL et Confluence"),
-        ):
-            action = self.toolbar.command(label, partial(self.review_layout.select, arrangement))
+        self.reopen_separate_word_action = self.toolbar.command(
+            "Rouvrir dans Word séparé", self.reopen_word
+        )
+        for arrangement, label in self.review_layout.all_choices().items():
+            action = self.toolbar.command(
+                f"Disposition · {label}", partial(self.review_layout.select, arrangement)
+            )
             action.setCheckable(True)
             self.arrangement_actions[arrangement] = action
-            self.arrangement_picker.addItem(label.removeprefix("Disposition · "), arrangement.value)
         self.arrangement_picker.currentIndexChanged.connect(self._select_arrangement)
         self.restore_layout_action = self.toolbar.command(
             "Restaurer la disposition (Échap)", self.review_layout.restore
@@ -241,6 +240,7 @@ class Workspace(QMainWindow):
         header_layout.addWidget(self.toolbar)
         self.finish_feedback = ReviewFeedback("")
         header_layout.addWidget(self.finish_feedback)
+        header_layout.addWidget(self.document.history)
         layout.addWidget(header)
         layout.addWidget(self.review_layout, 1)
         self.stack.addWidget(review_page)
@@ -450,15 +450,27 @@ class Workspace(QMainWindow):
             self.review_layout.select(ReviewArrangement(self.arrangement_picker.itemData(index)))
 
     def update_layout_actions(self) -> None:
+        choices = self.review_layout.choices()
         with QSignalBlocker(self.arrangement_picker):
+            entries = tuple(
+                self.arrangement_picker.itemData(index)
+                for index in range(self.arrangement_picker.count())
+            )
+            if entries != tuple(mode.value for mode in choices):
+                self.arrangement_picker.clear()
+                for mode, label in choices.items():
+                    self.arrangement_picker.addItem(label, mode.value)
             self.arrangement_picker.setCurrentIndex(
                 self.arrangement_picker.findData(self.review_layout.arrangement.value)
             )
         for mode, action in self.arrangement_actions.items():
+            action.setVisible(mode in choices)
             action.setChecked(self.review_layout.arrangement == mode)
         active = self.review_layout.maximized
         self.escape.setEnabled(active is not None and self.stack.currentIndex() == 1)
         self.restore_layout_action.setVisible(active is not None)
+        self.reopen_separate_word_action.setVisible(self.review_layout.word_separate)
+        self.toolbar.set_compact(self.toolbar.compact)
         buttons = {"document": self.document.maximize_action}
         buttons.update((key, panel.maximize_action) for key, panel in self.sources.items())
         for key, action in buttons.items():
@@ -625,7 +637,13 @@ class Workspace(QMainWindow):
         self.stack.setCurrentIndex(1)
         self._update_actions(item.status)
         self.document.history.load(path)
+        if not self.document.open_separately:
+            self.review_layout.set_word_separate(False)
         self.document.start(path)
+        separate = self.document.opened_separately
+        self.review_layout.set_word_separate(separate)
+        if separate and not self.message.text():
+            status(self.message, "Word est ouvert à part. Enregistrez le DAL dans Word.")
 
     def return_to_campaign(self) -> None:
         self.save_word_before(self.show_home)

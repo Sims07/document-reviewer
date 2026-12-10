@@ -1207,3 +1207,92 @@ def test_separate_word_finishes_and_closes_without_mutating_word(workspace, tmp_
     assert workspace.word_job is None
     assert workspace.close()
     assert workspace.word_job is None
+
+
+def test_separate_word_layout_uses_references_and_remembers_confluence_only(
+    workspace, tmp_path, qtbot, monkeypatch
+):
+    from document_reviewer.review_workspace import word_native_ui
+
+    workspace.show()
+    source, first, second = import_review_pair(workspace, tmp_path)
+    layout = workspace.review_layout
+    layout.select(ReviewArrangement.MEGAOPEX)
+    assert workspace.document.isVisible()
+    launched: list[str] = []
+    monkeypatch.setattr(word_native_ui.os, "startfile", launched.append, raising=False)
+
+    def start(path):
+        if workspace.document.open_separately:
+            workspace.document.open_document_separately(path)
+        else:
+            workspace.document.opened_separately = False
+
+    monkeypatch.setattr(workspace.document, "start", start)
+    workspace._set_word_window_mode(True)
+    # The checkbox configures the next open, not the current embedded panel.
+    assert workspace.document.isVisible()
+    workspace.reopen_word()
+    assert launched == [str(source)]
+    assert not workspace.document.isVisible()
+    assert workspace.reopen_separate_word_action in workspace.toolbar.menu.actions()
+    assert workspace.arrangement_actions[ReviewArrangement.CONFLUENCE_ONLY] in (
+        workspace.toolbar.menu.actions()
+    )
+    assert workspace.arrangement_actions[ReviewArrangement.DOCUMENT] not in (
+        workspace.toolbar.menu.actions()
+    )
+    assert workspace.arrangement_picker.currentText() == "MegaOPEX et Confluence"
+    assert workspace.arrangement_picker.count() == 2
+    assert all(panel.isVisible() for panel in workspace.sources.values())
+    assert not workspace.document.isAncestorOf(workspace.document.history)
+
+    views = {name: panel.view for name, panel in workspace.sources.items()}
+    for view in views.values():
+        with qtbot.waitSignal(view.loadFinished, timeout=10000):
+            view.setUrl(QUrl("about:blank"))
+    spies = {name: QSignalSpy(view.loadStarted) for name, view in views.items()}
+    picker = workspace.arrangement_picker
+    picker.setCurrentIndex(picker.findText("Confluence seul"))
+    assert not workspace.document.isVisible()
+    assert not workspace.sources["megaopex"].isVisible()
+    assert workspace.sources["confluence"].isVisible()
+    qtbot.wait(80)
+    assert all(spy.count() == 0 for spy in spies.values())
+    assert all(workspace.sources[name].view is view for name, view in views.items())
+
+    workspace.open_item(second.item_id)
+    assert layout.arrangement == ReviewArrangement.CONFLUENCE_ONLY
+    assert len(launched) == 2
+    workspace._set_word_window_mode(False)
+    workspace.open_item(first.item_id)
+    assert layout.arrangement == ReviewArrangement.MEGAOPEX
+    assert workspace.document.isVisible()
+    assert not workspace.reopen_separate_word_action.isVisible()
+
+    workspace._set_word_window_mode(True)
+    workspace.reopen_word()
+    assert layout.arrangement == ReviewArrangement.CONFLUENCE_ONLY
+    workspace.reset_display()
+    assert layout.arrangement == ReviewArrangement.REFERENCES
+    assert not workspace.document.isVisible()
+
+
+def test_separate_word_launch_failure_keeps_word_feedback_visible(workspace, tmp_path, monkeypatch):
+    from document_reviewer.review_workspace import word_native_ui
+
+    workspace.show()
+    import_review_pair(workspace, tmp_path)
+    monkeypatch.setattr(workspace.document, "start", workspace.document.open_document_separately)
+    workspace._set_word_window_mode(True)
+    monkeypatch.setattr(word_native_ui.os, "startfile", lambda _path: None, raising=False)
+    workspace.reopen_word()
+    assert not workspace.document.isVisible()
+
+    def fail(_path):
+        raise OSError("synthetic launch failure")
+
+    monkeypatch.setattr(word_native_ui.os, "startfile", fail)
+    workspace.reopen_word()
+    assert workspace.document.isVisible()
+    assert workspace.document.reopen_action.isEnabled()
