@@ -1167,6 +1167,18 @@ def test_local_operation_covers_async_work_and_releases_on_error(workspace, qtbo
     assert not cover.isVisible()
 
 
+def test_close_diagnostics_distinguish_separate_word_mode(workspace, tmp_path):
+    from document_reviewer.diagnostics import local_diagnostics
+
+    workspace.document.open_separately = True
+    workspace.show()
+    with local_diagnostics(tmp_path):
+        assert workspace.close()
+    content = (tmp_path / "diagnostics.log").read_text(encoding="utf-8")
+    assert "window_close_requested word=separate_mode source=application" in content
+    assert "window_close_accepted word=separate_mode" in content
+
+
 def test_word_window_mode_is_persisted_separately_from_layout(workspace):
     from document_reviewer.workspace_preferences import WorkspacePreferences
 

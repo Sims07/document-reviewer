@@ -948,7 +948,9 @@ class Workspace(QMainWindow):
     def _logged_word_state(self) -> str:
         if self.document.attached():
             return "attached"
-        return "opening" if self.document.busy() else "inactive"
+        if self.document.busy():
+            return "opening"
+        return "separate_mode" if self.document.open_separately else "inactive"
 
     def changeEvent(self, event: QEvent) -> None:
         if isinstance(event, QWindowStateChangeEvent):
@@ -965,7 +967,8 @@ class Workspace(QMainWindow):
         super().changeEvent(event)
 
     def closeEvent(self, event: QCloseEvent) -> None:
-        LOG.info("window_close_requested word=%s", self._logged_word_state())
+        source = "qt_spontaneous" if event.spontaneous() else "application"
+        LOG.info("window_close_requested word=%s source=%s", self._logged_word_state(), source)
         try:
             target = self._word_exit_target()
         except (OSError, ValueError) as error:

@@ -160,6 +160,19 @@ Un arrêt natif ou une erreur du lanceur initial peut ne laisser aucune trace Py
 vérifiez alors le Moniteur de fiabilité Windows (`perfmon /rel`) pour le module
 défaillant et le code d’exception, ou le message du terminal qui lance `Start.cmd`.
 
+Sans outil Windows supplémentaire, ouvrez une **Invite de commandes** (`cmd.exe`)
+qui reste ouverte. Lancez `Start.cmd` depuis le dossier d’installation (ou faites
+glisser le fichier dans l’invite puis validez). Après la fermeture, tapez
+`echo %ERRORLEVEL%` **sur une nouvelle ligne**. Notez l’heure et le nombre affiché,
+sans transmettre de chemins, documents ou autres lignes du terminal.
+
+L’export des diagnostics techniques distingue la demande de fermeture, la sortie
+normale de la boucle Qt et la présence du marqueur d’interruption au prochain démarrage.
+Le mode `separate_mode` décrit le réglage sans garantir l’état de Word ; un événement
+`qt_spontaneous` indique l’origine signalée par Qt, pas qui a demandé la fermeture.
+Une session interrompue sans exception Python ni sortie de boucle peut correspondre
+à un arrêt natif ou externe : le journal ne permet pas de trancher seul.
+
 
 La console qui exécute `Start.cmd` affiche également ces piles expurgées, même
 si le journal local ne peut être ouvert. Les erreurs anticipées et interceptées

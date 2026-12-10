@@ -17,6 +17,12 @@ def test_diagnostics_allowlist_and_previous_session(tmp_path):
         logger.info("window_minimized word=attached")
         logger.info("window_minimized word=synthetic-secret")
         logger.info("window_close_requested word=attached")
+        logger.info("window_close_requested word=separate_mode source=qt_spontaneous")
+        logger.info("window_close_requested word=inactive source=synthetic-secret")
+        logger.info("gui_loop_entered")
+        logger.info("gui_about_to_quit")
+        logger.info("gui_loop_returned code=%d", 42)
+        logger.info("gui_loop_returned code=synthetic-secret")
         logger.info("word_native_window_lost")
         logger.info("word_native_release_notified synthetic-secret")
         logger.error("https://example.invalid/?token=synthetic-secret")
@@ -32,6 +38,10 @@ def test_diagnostics_allowlist_and_previous_session(tmp_path):
     assert "session_closed" in text
     assert "window_minimized word=attached" in text
     assert "window_close_requested word=attached" in text
+    assert "window_close_requested word=separate_mode source=qt_spontaneous" in text
+    assert "gui_loop_entered" in text
+    assert "gui_about_to_quit" in text
+    assert "gui_loop_returned code=42" in text
     assert "word_native_window_lost" in text
     assert "web_renderer_exit reason=2 code=-1" in text
     assert "synthetic-secret" not in text
