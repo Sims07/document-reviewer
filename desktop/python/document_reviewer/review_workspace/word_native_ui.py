@@ -115,7 +115,6 @@ class NativeWordPane(QWidget):
         layout.addWidget(self.toolbar)
         layout.addWidget(self.message)
         self.history = HistoryPreview()
-        layout.addWidget(self.history)
         self.opening_indicator = ActivityIndicator()
         layout.addWidget(self.opening_indicator)
         self.host = QWidget()
@@ -135,6 +134,7 @@ class NativeWordPane(QWidget):
     def start(self, path: Path) -> None:
         if self.busy():
             return
+        self.opened_separately = False
         if sys.platform != "win32":
             self.fail("Word natif nécessite Windows.")
             return
@@ -142,7 +142,6 @@ class NativeWordPane(QWidget):
             self.fail("Le DAL DOCX est introuvable.")
             return
         self.reopen_action.setEnabled(False)
-        self.opened_separately = False
         self.toolbar.set_badge("")
         if self.open_separately:
             self.open_document_separately(path)
@@ -151,6 +150,7 @@ class NativeWordPane(QWidget):
             self.open_document(path)
 
     def open_document_separately(self, path: Path) -> None:
+        self.opened_separately = False
         # The Word window belongs to the user in this mode. Do not locate, wrap,
         # reparent, save or otherwise control any native Office window.
         try:

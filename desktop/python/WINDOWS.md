@@ -52,7 +52,12 @@ cliquez de nouveau pour remettre l’intégration. Le DAL original s’ouvre dan
 à l’application. Si un DAL est déjà intégré au moment du changement, choisissez **Détacher Word**
 dans le menu de son panneau ; le nouveau réglage s’applique aux prochaines ouvertures.
 
-Dans ce mode, Word reste ouvert lorsque vous changez de DAL ou quittez Document Reviewer.
+Dans ce mode, le volet Word disparaît. **Disposition** permet de choisir **MegaOPEX et
+Confluence** ou **Confluence seul**, sans recharger les pages ni modifier la disposition
+de Word intégré. Le choix reste mémorisé. L’aperçu de la dernière révision reste dans
+l’en-tête du DAL et le menu **⋯** de relecture permet de rouvrir Word.
+
+Word reste ouvert lorsque vous changez de DAL ou quittez Document Reviewer.
 Enregistrez le DAL dans Word avant **Actualiser les remarques** ou **Terminer et suivant**.
 Les remarques enregistrées sont toujours lisibles et exportables ; le saut automatique vers un
 passage est réservé à Word intégré.

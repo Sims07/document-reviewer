@@ -15,6 +15,28 @@ class ReviewArrangement(StrEnum):
     DOCUMENT = "document"
     MEGAOPEX = "megaopex"
     CONFLUENCE = "confluence"
+    REFERENCES = "references"
+    CONFLUENCE_ONLY = "confluence-only"
+
+
+_EMBEDDED = {
+    ReviewArrangement.TRIPTYCH: "Triptyque",
+    ReviewArrangement.DOCUMENT: "Lecture du DAL",
+    ReviewArrangement.MEGAOPEX: "Comparer DAL et MegaOPEX",
+    ReviewArrangement.CONFLUENCE: "Comparer DAL et Confluence",
+}
+_SEPARATE = {
+    ReviewArrangement.REFERENCES: "MegaOPEX et Confluence",
+    ReviewArrangement.CONFLUENCE_ONLY: "Confluence seul",
+}
+_VISIBLE = {
+    ReviewArrangement.TRIPTYCH: ("document", "megaopex", "confluence"),
+    ReviewArrangement.DOCUMENT: ("document", "megaopex", "confluence"),
+    ReviewArrangement.MEGAOPEX: ("document", "megaopex"),
+    ReviewArrangement.CONFLUENCE: ("document", "confluence"),
+    ReviewArrangement.REFERENCES: ("megaopex", "confluence"),
+    ReviewArrangement.CONFLUENCE_ONLY: ("confluence",),
+}
 
 
 class ReviewLayout(QWidget):
@@ -30,10 +52,8 @@ class ReviewLayout(QWidget):
         super().__init__()
         self.panels = {"document": document, "megaopex": megaopex, "confluence": confluence}
         self.preferences = preferences
-        saved = preferences.text("display/arrangement")
-        self.arrangement = next(
-            (mode for mode in ReviewArrangement if mode.value == saved), ReviewArrangement.TRIPTYCH
-        )
+        self.word_separate = False
+        self.arrangement = self._saved_arrangement()
         self.maximized: str | None = None
         self.horizontal = splitter(Qt.Orientation.Horizontal, review=True)
         self.vertical = splitter(Qt.Orientation.Vertical, review=True)
@@ -59,10 +79,34 @@ class ReviewLayout(QWidget):
         super().showEvent(event)
         self._apply_sizes()
 
+    @staticmethod
+    def all_choices() -> dict[ReviewArrangement, str]:
+        return _EMBEDDED | _SEPARATE
+
+    def choices(self) -> dict[ReviewArrangement, str]:
+        return _SEPARATE if self.word_separate else _EMBEDDED
+
+    def _preference_key(self) -> str:
+        return "display/separate-arrangement" if self.word_separate else "display/arrangement"
+
+    def _saved_arrangement(self) -> ReviewArrangement:
+        saved = self.preferences.text(self._preference_key())
+        choices = self.choices()
+        return next((mode for mode in choices if mode.value == saved), next(iter(choices)))
+
+    def set_word_separate(self, separate: bool) -> None:
+        if self.word_separate != separate:
+            self.word_separate = separate
+            self.arrangement = self._saved_arrangement()
+            self.maximized = None
+            self._apply()
+
     def select(self, arrangement: ReviewArrangement) -> None:
+        if arrangement not in self.choices():
+            return
         self.arrangement = arrangement
         self.maximized = None
-        self.preferences.write("display/arrangement", arrangement.value)
+        self.preferences.write(self._preference_key(), arrangement.value)
         self._apply()
 
     def toggle_maximize(self, panel: str) -> None:
@@ -78,20 +122,15 @@ class ReviewLayout(QWidget):
             self._apply()
 
     def reset(self) -> None:
-        self.arrangement = ReviewArrangement.TRIPTYCH
+        self.arrangement = next(iter(self.choices()))
         self.maximized = None
         self._apply()
 
     def _apply(self) -> None:
+        visible = (self.maximized,) if self.maximized else _VISIBLE[self.arrangement]
         for key, panel in self.panels.items():
-            visible = (
-                key == self.maximized
-                if self.maximized is not None
-                else key in ("document", self.arrangement)
-                or self.arrangement in (ReviewArrangement.TRIPTYCH, ReviewArrangement.DOCUMENT)
-            )
-            panel.setVisible(visible)
-        self.vertical.setVisible(self.maximized != "document")
+            panel.setVisible(key in visible)
+        self.vertical.setVisible("megaopex" in visible or "confluence" in visible)
         self._apply_sizes()
         self.changed.emit()
 
@@ -102,7 +141,8 @@ class ReviewLayout(QWidget):
             self._set_ratio(self.horizontal, "document-horizontal", 680)
         else:
             self._set_ratio(self.horizontal, "horizontal", 450)
-        if self.arrangement in (ReviewArrangement.TRIPTYCH, ReviewArrangement.DOCUMENT):
+        panels = _VISIBLE[self.arrangement]
+        if "megaopex" in panels and "confluence" in panels:
             self._set_ratio(self.vertical, "vertical", 500)
 
     def _set_ratio(self, splitter_widget: QSplitter, key: str, default: int) -> None:

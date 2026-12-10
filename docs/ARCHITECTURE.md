@@ -53,3 +53,8 @@ ADR pour stack, frontière métier, stockage, sécurité, contrats externes et d
 Le shell transmet le chemin du DAL original au panneau Word natif. Aucun magasin de copies n’intervient dans le parcours. Le contexte des remarques utilise l’identité de révision de la campagne. Voir [ADR-0011](adr/0011-native-word-review.md).
 
 Le contexte remarques projette les commentaires du DAL original enregistré via un adaptateur local injecté par le shell. Les commentaires Word ne sont pas dupliqués en base. Voir [ADR-0012](adr/0012-word-comments.md).
+
+La disposition de relecture dépend du mode d’ouverture réellement utilisé pour le DAL.
+Avec Word séparé, elle masque le panneau Word et mémorise le choix des référentiels
+indépendamment du mode intégré. Les vues web existantes ne sont ni recréées ni
+renaviguées par le changement de disposition.
