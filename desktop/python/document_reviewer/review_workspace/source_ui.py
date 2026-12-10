@@ -27,9 +27,11 @@ from ..design_system import (
     primary_button,
     status,
 )
+from .adr_tabs_ui import VersionAdrTabs
+from .api import VersionAdr
 from .browser import SourcePage
 from .navigation import origin, origin_address, requires_reference_confirmation, stable_reference
-from .ports import ReferenceCatalog, ReferenceStorageError, SourceCredentialStore
+from .ports import ReferenceCatalog, ReferenceStorageError, SourceCredentialStore, VersionAdrCatalog
 from .source_access_ui import SourceAccessDialog, https_url
 from .source_login_ui import SourceLoginControls
 
@@ -56,6 +58,7 @@ class SourcePanel(QWidget):
         toggle_maximize: Callable[[], None],
         *,
         credential_store: SourceCredentialStore | None = None,
+        adr_catalog: VersionAdrCatalog | None = None,
     ) -> None:
         super().__init__()
         self.source_name = name
@@ -66,6 +69,8 @@ class SourcePanel(QWidget):
         self.save_origins = save_origins
         self.item_id: UUID | None = None
         self.reference: str | None = None
+        self._dal_reference: str | None = None
+        self._version_adr = False
         self.business_origins: set[tuple[str, int]] = set()
         self.primary_origin, self.extra_origins = saved_access
         self.save_zoom = save_zoom
@@ -128,6 +133,11 @@ class SourcePanel(QWidget):
         )
         self.review_blocked.setVisible(False)
 
+        self.adr_tabs = (
+            VersionAdrTabs(adr_catalog, self._view_version_adr, self._adr_address_hint)
+            if kind == "confluence" and adr_catalog is not None
+            else None
+        )
         self.message = ReviewFeedback(
             "Aucun DAL sélectionné.", quiet=frozenset({"Associé", "Non associé"})
         )
@@ -135,6 +145,8 @@ class SourcePanel(QWidget):
         layout.setContentsMargins(3, 3, 3, 3)
         layout.setSpacing(3)
         layout.addWidget(self.toolbar)
+        if self.adr_tabs is not None:
+            layout.addWidget(self.adr_tabs)
         layout.addWidget(self.message)
         self.empty_state = QWidget()
         empty_layout = QVBoxLayout(self.empty_state)
@@ -264,10 +276,16 @@ class SourcePanel(QWidget):
             else "Associer cette page au DAL"
         )
         self.associate.setEnabled(
-            self.item_id is not None and self.page_ready and not matches and not self.saving
+            not self._version_adr
+            and self.item_id is not None
+            and self.page_ready
+            and not matches
+            and not self.saving
         )
         self.return_to_reference.setEnabled(self.reference is not None and not self.saving)
-        self.remove_association.setEnabled(self.reference is not None and not self.saving)
+        self.remove_association.setEnabled(
+            not self._version_adr and self.reference is not None and not self.saving
+        )
         association = "Référence enregistrée" if self.reference else "Aucune référence associée"
         self.toolbar.set_badge(
             ("Associée" if self.reference else "À associer") if self.item_id is not None else "",
@@ -455,7 +473,35 @@ class SourcePanel(QWidget):
         else:
             status(self.message, message, "error")
 
-    def select_item(self, item_id: UUID, url: str | None) -> None:
+    def _adr_address_hint(self) -> str:
+        # Never suggest a login page or its query string in the association form.
+        if self.page_ready:
+            try:
+                return stable_reference(_encoded(self.page.url()))
+            except ValueError:
+                pass
+        return ""
+
+    def select_version_item(self, item_id: UUID, url: str | None, version_id: UUID | None) -> None:
+        if self.adr_tabs is None or version_id is None:
+            if self.adr_tabs is not None:
+                self.adr_tabs.set_version(None)
+            self.select_item(item_id, url)
+            return
+        self.item_id = item_id
+        self._dal_reference = url
+        self.adr_tabs.set_version(version_id, has_dal_reference=url is not None)
+
+    def _view_version_adr(self, entry: VersionAdr | None) -> None:
+        if self.item_id is not None:
+            self.select_item(
+                self.item_id,
+                entry.url if entry else self._dal_reference,
+                version_adr=entry is not None,
+            )
+
+    def select_item(self, item_id: UUID, url: str | None, *, version_adr: bool = False) -> None:
+        self._version_adr = version_adr
         self.item_id = item_id
         self.reference = url
         self._reset_page()
@@ -470,6 +516,10 @@ class SourcePanel(QWidget):
 
     def clear_item(self) -> None:
         self.item_id = None
+        self._version_adr = False
+        self._dal_reference = None
+        if self.adr_tabs is not None:
+            self.adr_tabs.set_version(None)
         self.reference = None
         self._reset_page()
         self.business_origins.clear()
@@ -513,7 +563,7 @@ class SourcePanel(QWidget):
 
     def associate_current_page(self) -> None:
         item_id, page, previous = self.item_id, self.page, self.reference
-        if item_id is None or not self.page_ready or self.saving:
+        if self._version_adr or item_id is None or not self.page_ready or self.saving:
             return
         value = _encoded(page.url())
         try:
@@ -553,6 +603,7 @@ class SourcePanel(QWidget):
             status(self.message, f"Erreur de sauvegarde. Réessayez.{suffix}", "error")
         else:
             self.reference = value
+            self._dal_reference = value
             self.pending_restore = None
             self.restore_error = None
             self._show_association()
@@ -562,7 +613,7 @@ class SourcePanel(QWidget):
 
     def delete_association(self) -> None:
         item_id, page, previous = self.item_id, self.page, self.reference
-        if item_id is None or previous is None:
+        if self._version_adr or item_id is None or previous is None:
             return
         if (
             QMessageBox.question(
@@ -583,6 +634,7 @@ class SourcePanel(QWidget):
             status(self.message, "Suppression impossible. La référence est conservée.", "error")
             return
         self.reference = None
+        self._dal_reference = None
         self.pending_restore = None
         self.restore_error = None
         self._show_association()

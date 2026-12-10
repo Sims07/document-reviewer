@@ -19,7 +19,10 @@ LAYERS = {
     "credential_store": {"ports"},
     "login_form": {"navigation", "ports"},
     "source_login_ui": {"browser", "login_form", "ports"},
+    "adr_tabs_ui": {"api", "ports", "source_access_ui", "design_system"},
     "source_ui": {
+        "adr_tabs_ui",
+        "api",
         "navigation",
         "design_system",
         "source_access_ui",

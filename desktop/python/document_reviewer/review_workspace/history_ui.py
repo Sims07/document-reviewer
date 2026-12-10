@@ -62,6 +62,8 @@ class HistoryPreview(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self.entry: HistoryEntry | None = None
+        self.inline = False
+        self.expanded = False
         self.dialog: QDialog | None = None
         self._generation = 0
         self._pending: Path | None = None
@@ -84,18 +86,65 @@ class HistoryPreview(QWidget):
         self.open_button.setText("Voir")
         self.open_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.open_button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.open_button.clicked.connect(self.show_entry)
-        layout = QHBoxLayout(self)
+        self.open_button.clicked.connect(self._open_detail)
+        header = QHBoxLayout()
+        header.addWidget(self.metadata)
+        header.addWidget(self.excerpt, 1)
+        header.addWidget(self.open_button)
+        self.inline_body = QPlainTextEdit()
+        self.inline_body.setReadOnly(True)
+        self.inline_body.setAccessibleName("Objet de la dernière révision")
+        self.inline_body.hide()
+        layout = QVBoxLayout(self)
         layout.setContentsMargins(8, 2, 4, 2)
         layout.setSpacing(8)
-        layout.addWidget(self.metadata)
-        layout.addWidget(self.excerpt, 1)
-        layout.addWidget(self.open_button)
+        layout.addLayout(header)
+        layout.addWidget(self.inline_body)
         self.hide()
+
+    def set_inline(self, inline: bool) -> None:
+        self.inline = inline
+        self._render_inline()
+
+    def _open_detail(self) -> None:
+        if self.inline:
+            self.expanded = not self.expanded
+            self._render_inline()
+        else:
+            self.show_entry()
+
+    def _render_inline(self) -> None:
+        full = self.entry.object_text if self.entry is not None else ""
+        if self.inline:
+            self.inline_body.setPlainText(full)
+            lines = full.splitlines()
+            shown = min(max(1, len(lines)), 9 if self.expanded else 3)
+            self.inline_body.setFixedHeight(
+                shown * self.inline_body.fontMetrics().lineSpacing() + 14
+            )
+            label = "Réduire l’objet" if self.expanded else "Agrandir l’objet"
+            self.open_button.setText(label)
+            self.open_button.setAccessibleName(label)
+            self.open_button.setToolTip(label)
+        else:
+            self.inline_body.clear()
+            self.open_button.setText("Voir")
+            self.open_button.setAccessibleName("Voir la dernière révision enregistrée")
+            self.open_button.setToolTip("Voir la dernière révision enregistrée")
+        self.inline_body.setVisible(self.inline and bool(full))
+        self.excerpt.setVisible(not self.inline)
+        self.open_button.setVisible(
+            not self.inline or len(full.splitlines()) > 3 or len(full) > 160
+        )
+        if self.entry is not None:
+            prefix = "Objet · " if self.inline else ""
+            self.metadata.setText(f"{prefix}{self.entry.version} · {self.entry.date_text}")
 
     def load(self, path: Path | None) -> None:
         self._generation += 1
         self.entry = None
+        self.expanded = False
+        self._render_inline()
         self.metadata.clear()
         self.metadata.setAccessibleName("")
         self.excerpt.set_excerpt("")
@@ -140,6 +189,7 @@ class HistoryPreview(QWidget):
                 )
                 first_line = next(line for line in entry.object_text.splitlines() if line.strip())
                 self.excerpt.set_excerpt(first_line.expandtabs(4))
+                self._render_inline()
                 self.show()
         self._start_if_available()
 

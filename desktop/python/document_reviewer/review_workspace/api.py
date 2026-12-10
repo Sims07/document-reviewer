@@ -9,6 +9,7 @@ from .domain import (
     MegaOpexReference,
     Pagination,
     ReferenceAssociation,
+    VersionAdr,
 )
 
 __all__ = [
@@ -20,4 +21,5 @@ __all__ = [
     "MegaOpexReference",
     "Pagination",
     "ReferenceAssociation",
+    "VersionAdr",
 ]

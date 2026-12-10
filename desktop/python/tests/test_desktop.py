@@ -1296,3 +1296,99 @@ def test_separate_word_launch_failure_keeps_word_feedback_visible(workspace, tmp
     workspace.reopen_word()
     assert workspace.document.isVisible()
     assert workspace.document.reopen_action.isEnabled()
+
+
+def test_confluence_tabs_follow_product_version_and_keep_dal_association(
+    workspace, tmp_path, qtbot, monkeypatch
+):
+    from uuid import uuid4
+
+    from document_reviewer.review_workspace.api import VersionAdr
+
+    workspace.show()
+    _, first, second = import_review_pair(workspace, tmp_path)
+    service = workspace.campaigns
+    campaign = next(
+        entry for entry in service.campaigns() if entry.campaign_id == first.campaign_id
+    )
+    dal_url = "https://example.invalid/reference"
+    workspace.references.save_reference("confluence", first.item_id, dal_url, "DAL")
+    a = VersionAdr(uuid4(), "ADR fictif A", "https://example.invalid/decision-a")
+    b = VersionAdr(uuid4(), "ADR fictif B", "https://example.invalid/decision-b")
+    workspace.references.save_version_adr(campaign.version_id, a)
+    workspace.references.save_version_adr(campaign.version_id, b)
+    confluence = workspace.sources["confluence"]
+    tabs = confluence.adr_tabs
+    assert tabs is not None
+    opened = []
+    monkeypatch.setattr(confluence, "_restore", lambda: opened.append(confluence.reference))
+
+    workspace.open_item(first.item_id)
+    assert tabs.tabs.count() == 3
+    assert [tabs.tabs.tabText(i) for i in range(3)] == ["Page du DAL", a.label, b.label]
+    assert opened[-1] == dal_url
+    profile = confluence.view.page().profile()
+    old_page = confluence.view.page()
+    tabs.tabs.setCurrentIndex(2)
+    assert opened[-1] == b.url
+    assert confluence.view.page() is not old_page
+    assert confluence.view.page().profile() is profile
+    assert not confluence.associate.isEnabled() and not confluence.remove_association.isEnabled()
+    confluence.delete_association()
+    assert workspace.references.references(first.item_id) == (None, dal_url)
+
+    workspace.open_item(second.item_id)
+    assert opened[-1] == b.url
+    tabs.tabs.setCurrentIndex(0)
+    assert confluence.reference is None
+    workspace.open_item(first.item_id)
+    assert opened[-1] == dal_url
+    product = service.create_product("Autre produit synthétique")
+    version = service.create_version(product.product_id, "v2")
+    other_campaign = service.create_campaign(version.version_id, "Autre version")
+    (other,) = service.import_documents(
+        other_campaign.campaign_id, [synthetic_docx(tmp_path / "autre.docx")]
+    )
+    workspace.open_item(other.item_id)
+    assert tabs.tabs.count() == 1
+    assert tabs.tabs.isHidden()
+    assert confluence.reference is None
+    workspace.show_home()
+    assert tabs.isHidden()
+
+
+def test_version_adr_actions_add_edit_and_remove_without_editing_confluence(
+    workspace, tmp_path, qtbot, monkeypatch
+):
+    from PySide6.QtWidgets import QDialog, QDialogButtonBox, QLineEdit
+
+    workspace.show()
+    import_review_pair(workspace, tmp_path)
+    panel = workspace.sources["confluence"]
+    tabs = panel.adr_tabs
+    assert tabs is not None
+    monkeypatch.setattr(panel, "_restore", lambda: None)
+    saved_url = "https://example.invalid/adr?pageId=23"
+    callbacks = []
+
+    def edit_dialog(label, url):
+        dialog = QApplication.activeModalWidget()
+        assert isinstance(dialog, QDialog)
+        dialog.findChild(QLineEdit, "adr-label").setText(label)
+        dialog.findChild(QLineEdit, "adr-url").setText(url)
+        dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Save).click()
+        callbacks.append(label)
+
+    QTimer.singleShot(0, lambda: edit_dialog("ADR ajouté", saved_url))
+    tabs.add.trigger()
+    assert callbacks == ["ADR ajouté"]
+    assert panel.reference == saved_url
+    assert tabs.tabs.tabText(tabs.tabs.currentIndex()) == "ADR ajouté"
+    QTimer.singleShot(0, lambda: edit_dialog("ADR renommé", saved_url))
+    tabs.edit.trigger()
+    assert callbacks == ["ADR ajouté", "ADR renommé"]
+    assert tabs.tabs.tabText(tabs.tabs.currentIndex()) == "ADR renommé"
+    monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.StandardButton.Yes)
+    tabs.remove.trigger()
+    assert tabs.tabs.isHidden()
+    assert panel.reference is None

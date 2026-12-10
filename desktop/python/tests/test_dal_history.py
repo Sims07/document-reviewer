@@ -207,3 +207,26 @@ def test_inline_excerpt_elides_before_version_date_and_action(qtbot) -> None:
     assert preview.excerpt.accessibleName() == text
     preview.resize(850, 40)
     qtbot.waitUntil(lambda: preview.excerpt.text() == text)
+
+
+def test_word_separate_history_is_complete_and_scrollable_without_a_dialog(
+    qtbot, tmp_path, monkeypatch
+) -> None:
+    text = "\n".join(f"Section {index} : ADR fictif" for index in range(1, 13))
+    monkeypatch.setattr(
+        history_ui, "read_latest_history", lambda _path: HistoryEntry("V2", "01/12/2025", text)
+    )
+    preview = history_ui.HistoryPreview()
+    qtbot.addWidget(preview)
+    preview.set_inline(True)
+    preview.load(tmp_path / "fictif.docx")
+    qtbot.waitUntil(preview.inline_body.isVisible)
+    assert preview.inline_body.isReadOnly()
+    assert preview.inline_body.toPlainText() == text
+    assert preview.metadata.text().startswith("Objet · V2")
+    height = preview.inline_body.height()
+    preview.open_button.click()
+    assert preview.inline_body.height() > height
+    assert preview.dialog is None
+    preview.load(None)
+    assert preview.inline_body.isHidden()

@@ -3,7 +3,7 @@ from pathlib import Path
 from typing import Protocol
 from uuid import UUID
 
-from .api import DocumentLocation, DocumentRevisionId
+from .api import DocumentLocation, DocumentRevisionId, VersionAdr
 from .domain import Pagination
 
 
@@ -45,6 +45,12 @@ class ReferenceCatalog(Protocol):
     ) -> None: ...
     def remove_reference(self, kind: str, item_id: UUID) -> None: ...
     def references(self, item_id: UUID) -> tuple[str | None, str | None]: ...
+
+
+class VersionAdrCatalog(Protocol):
+    def version_adrs(self, version_id: UUID) -> tuple[VersionAdr, ...]: ...
+    def save_version_adr(self, version_id: UUID, adr: VersionAdr) -> None: ...
+    def remove_version_adr(self, version_id: UUID, adr_id: UUID) -> None: ...
 
 
 @dataclass(frozen=True)
