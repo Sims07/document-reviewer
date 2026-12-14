@@ -37,7 +37,7 @@ from document_reviewer.review_workspace.adapters import (
     WordComConverter,
     read_docx_preview,
 )
-from document_reviewer.review_workspace.browser import Interceptor, SourcePage
+from document_reviewer.review_workspace.browser import Interceptor, SourcePage, create_browser
 from document_reviewer.review_workspace.document_ui import DocumentPanel
 from document_reviewer.review_workspace.docx_ui import DocxPreview, preview_resource_allowed
 from document_reviewer.review_workspace.navigation import origin
@@ -82,8 +82,7 @@ def open_workspace(database, *, with_findings=False):
     try:
         yield window
     finally:
-        for source in window.sources.values():
-            source.view.stop()
+        window.megaopex.view.stop()
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         window.close()
         window.destroy()
@@ -140,7 +139,10 @@ def test_help_creates_the_shortcut_only_when_selected(workspace, tmp_path, monke
 def test_minimize_restore_does_not_close_or_change_documents(workspace, caplog, qtbot):
     workspace.show()
     document = workspace.document
-    web_pages = {key: pane.page for key, pane in workspace.sources.items()}
+    megaopex_page = workspace.megaopex.page
+    confluence = workspace.confluence
+    link = "https://example.invalid/wiki/dal"
+    confluence.select_version_item(UUID(int=1), link, None)
     with caplog.at_level(logging.INFO, logger="document_reviewer.diagnostics"):
         workspace.showMinimized()
         qtbot.waitUntil(workspace.isMinimized)
@@ -152,7 +154,8 @@ def test_minimize_restore_does_not_close_or_change_documents(workspace, caplog, 
         "window_restored word=inactive",
     ]
     assert workspace.document is document
-    assert {key: pane.page for key, pane in workspace.sources.items()} == web_pages
+    assert workspace.megaopex.page is megaopex_page
+    assert workspace.confluence is confluence and confluence.reference == link
 
 
 @pytest.mark.parametrize("detachable", [True, False])
@@ -215,11 +218,13 @@ def test_windows_caption_detaches_before_minimizing(workspace, qtbot, monkeypatc
 def test_native_splitters_and_profiles(workspace):
     assert [split.count() for split in workspace.findChildren(QSplitter)] == [2, 2]
     pages = [view.page() for view in workspace.findChildren(QWebEngineView)]
-    first, second = pages
+    (first,) = pages
     assert isinstance(workspace.document, NativeWordPane)
     assert not workspace.document.findChildren(QTabWidget)
-    assert isinstance(first, SourcePage) and isinstance(second, SourcePage)
-    assert first.profile().isOffTheRecord() and second.profile().isOffTheRecord()
+    assert isinstance(first, SourcePage)
+    assert first.profile().isOffTheRecord()
+    second_view, second, _ = create_browser(workspace)
+    assert second.profile().isOffTheRecord()
     assert first.profile() is not second.profile()
     first.policy.add({("example.invalid", 443)})
     navigation = QWebEnginePage.NavigationType.NavigationTypeRedirect
@@ -227,6 +232,7 @@ def test_native_splitters_and_profiles(workspace):
     assert not second.acceptNavigationRequest(
         QUrl("https://example.invalid/path"), navigation, True
     )
+    second_view.deleteLater()
     assert not first.acceptNavigationRequest(QUrl("file:///private.pdf"), navigation, True)
     assert first.chooseFiles(QWebEnginePage.FileSelectionMode.FileSelectOpen, [], []) == []
 
@@ -336,12 +342,12 @@ def test_source_association_confirmation_replacement_and_transaction_failure(
 
 
 def test_stale_load_frontier_and_failed_restoration_preserve_references(workspace):
-    panel = workspace.sources["confluence"]
+    panel = workspace.sources["megaopex"]
     first, second = UUID(int=1), UUID(int=2)
     a = "https://example.invalid/dal/a"
     b = "https://example.invalid/dal/b?key=business#section"
-    workspace.references.save_reference("confluence", first, a, "A")
-    workspace.references.save_reference("confluence", second, b, "B", confirmed=True)
+    workspace.references.save_reference("megaopex", first, a, "A")
+    workspace.references.save_reference("megaopex", second, b, "B", confirmed=True)
     panel.select_item(first, a)
     retired = panel.page
     panel.select_item(second, b)
@@ -362,8 +368,8 @@ def test_stale_load_frontier_and_failed_restoration_preserve_references(workspac
         ),
     )
     assert "connexion réseau" in panel.message.text()
-    assert workspace.references.references(first) == (None, a)
-    assert workspace.references.references(second) == (None, b)
+    assert workspace.references.references(first) == (a, None)
+    assert workspace.references.references(second) == (b, None)
     panel.return_to_reference.trigger()
     assert panel.message.text() == "Restauration en cours…"
 
@@ -372,7 +378,7 @@ def test_stale_load_frontier_and_failed_restoration_preserve_references(workspac
         panel.page, LoadEvent(b, QWebEngineLoadingInfo.LoadStatus.LoadSucceededStatus)
     )
     assert "reconnectez-vous" in panel.message.text()
-    assert workspace.references.references(second) == (None, b)
+    assert workspace.references.references(second) == (b, None)
     panel.return_to_reference.trigger()
     panel.loading_changed(
         panel.page, LoadEvent(b, QWebEngineLoadingInfo.LoadStatus.LoadSucceededStatus)
@@ -493,8 +499,8 @@ def test_workspace_restarts_on_dal_list(qtbot, tmp_path, monkeypatch):
         assert window.navigation_label.text() == item.name
         assert "Reprise après fermeture" in window.review_context.text()
         assert window.sources["megaopex"].address.text() == "https://example.invalid/catalogue/dal"
-        assert window.sources["confluence"].address.text() == confluence
-        assert ("sso.example.invalid", 443) in window.sources["confluence"].page.policy.allowed
+        assert window.confluence.reference == confluence
+        assert window.references.source_access("confluence")[1] == {("sso.example.invalid", 443)}
         assert ("sso.example.invalid", 443) not in window.sources["megaopex"].page.policy.allowed
         assert opened == [source.resolve()]
         assert not (tmp_path / "word-review-copies").exists()
@@ -521,8 +527,7 @@ def test_workspace_restarts_on_dal_list(qtbot, tmp_path, monkeypatch):
         assert len(findings) == 1
         assert findings[0].text == "Commentaire synthétique"
         assert findings[0].revision_id == window.current_selection.revision_id
-        for source_panel in window.sources.values():
-            source_panel.view.stop()
+        window.megaopex.view.stop()
 
 
 def test_refresh_remark_reads_latest_saved_revision_without_closing_word(tmp_path, monkeypatch):
@@ -647,12 +652,12 @@ def test_arrangement_and_maximize_keep_live_views(workspace, qtbot, arrangement,
     workspace.show()
     workspace.activateWindow()
     layout = workspace.review_layout
-    views = {name: panel.view for name, panel in workspace.sources.items()}
+    views = {"megaopex": workspace.megaopex.view}
     pages = {name: view.page() for name, view in views.items()}
     profiles = {name: page.profile() for name, page in pages.items()}
-    for panel in workspace.sources.values():
-        with qtbot.waitSignal(panel.view.loadFinished, timeout=10000):
-            panel.view.setUrl(QUrl("about:blank"))
+    for view in views.values():
+        with qtbot.waitSignal(view.loadFinished, timeout=10000):
+            view.setUrl(QUrl("about:blank"))
     for view in views.values():
         view.setZoomFactor(1.3)
     item = UUID(int=1)
@@ -706,7 +711,6 @@ def test_preference_restart_and_reset_keep_source_approvals(tmp_path, qtbot, mon
         workspace.arrangement_actions[ReviewArrangement.MEGAOPEX].trigger()
         workspace.compact_action.trigger()
         workspace.sources["megaopex"].set_zoom(130)
-        workspace.sources["confluence"].set_zoom(90)
         source = workspace.sources["megaopex"]
         advanced = SourceAccessDialog(source.source_name, "", set(), source._update_access, source)
         advanced.primary.setText(main + "/page")
@@ -735,16 +739,13 @@ def test_preference_restart_and_reset_keep_source_approvals(tmp_path, qtbot, mon
         assert workspace.toolbar.compact
         assert workspace.document.toolbar.compact
         first = workspace.sources["megaopex"]
-        second = workspace.sources["confluence"]
         assert first.view.zoomFactor() == 1.3
-        assert second.view.zoomFactor() == 0.9
         assert first.view.page().policy.permits(QUrl(address + "/login"))
         assert first.view.page().policy.permits(QUrl(main))
-        assert not second.view.page().policy.permits(QUrl(address))
         workspace.reset_display()
         assert not workspace.toolbar.compact
         assert workspace.review_layout.arrangement == ReviewArrangement.TRIPTYCH
-        assert first.view.zoomFactor() == second.view.zoomFactor() == 1.0
+        assert first.view.zoomFactor() == 1.0
         assert first.view.page().policy.permits(QUrl(address))
         assert not workspace.preferences.text("display/horizontal")
 
@@ -902,29 +903,29 @@ def test_source_empty_state_does_not_replace_browser(workspace):
 
 
 def test_renderer_failure_isolated_and_explicit_recovery(workspace):
-    panel = workspace.sources["confluence"]
-    other = workspace.sources["megaopex"]
+    panel = workspace.megaopex
+    other = workspace.confluence
     item = UUID(int=1)
     address = "https://example.invalid/dal/one"
-    workspace.references.save_reference("confluence", item, address, "A")
+    workspace.references.save_reference("megaopex", item, address, "A")
     panel.select_item(item, address)
     old = panel.page
     profile = old.profile()
-    other_page = other.page
+    other.select_version_item(item, "https://example.invalid/wiki", None)
     reason = QWebEnginePage.RenderProcessTerminationStatus.CrashedTerminationStatus
     old.renderProcessTerminated.emit(reason, 1)
     assert panel.renderer_failed
     assert panel.message.property("state") == "error"
     assert not panel.associate.isEnabled()
-    assert other.page is other_page
-    assert workspace.references.references(item) == (None, address)
+    assert other.reference == "https://example.invalid/wiki"
+    assert workspace.references.references(item) == (address, None)
     panel.reload_action.trigger()
     assert panel.page is not old
     assert panel.page.profile() is profile
     assert panel.pending_restore == QUrl(address)
     panel.renderer_terminated(old, reason, 1)
     assert not panel.renderer_failed
-    assert workspace.references.references(item) == (None, address)
+    assert workspace.references.references(item) == (address, None)
 
 
 def native_save_fixture(workspace, monkeypatch, source):
@@ -1079,7 +1080,7 @@ def test_closing_app_waits_for_word_and_aborts_on_refusal(workspace, qtbot, monk
 
 
 def test_review_source_keeps_address_discreet_and_keyboard_accessible(workspace):
-    panel = workspace.sources["confluence"]
+    panel = workspace.megaopex
     bar = panel.toolbar
     bar.set_compact(False)
     bar.resize(620, 38)
@@ -1259,7 +1260,7 @@ def test_separate_word_layout_uses_references_and_remembers_confluence_only(
     assert all(panel.isVisible() for panel in workspace.sources.values())
     assert not workspace.document.isAncestorOf(workspace.document.history)
 
-    views = {name: panel.view for name, panel in workspace.sources.items()}
+    views = {"megaopex": workspace.megaopex.view}
     for view in views.values():
         with qtbot.waitSignal(view.loadFinished, timeout=10000):
             view.setUrl(QUrl("about:blank"))
@@ -1271,7 +1272,8 @@ def test_separate_word_layout_uses_references_and_remembers_confluence_only(
     assert workspace.sources["confluence"].isVisible()
     qtbot.wait(80)
     assert all(spy.count() == 0 for spy in spies.values())
-    assert all(workspace.sources[name].view is view for name, view in views.items())
+    assert workspace.megaopex.view is views["megaopex"]
+    assert not workspace.confluence.findChildren(QWebEngineView)
 
     workspace.open_item(second.item_id)
     assert layout.arrangement == ReviewArrangement.CONFLUENCE_ONLY
@@ -1329,32 +1331,34 @@ def test_confluence_tabs_follow_product_version_and_keep_dal_association(
     b = VersionAdr(uuid4(), "ADR fictif B", "https://example.invalid/decision-b")
     workspace.references.save_version_adr(campaign.version_id, a)
     workspace.references.save_version_adr(campaign.version_id, b)
-    confluence = workspace.sources["confluence"]
+    confluence = workspace.confluence
     tabs = confluence.adr_tabs
-    assert tabs is not None
     opened = []
-    monkeypatch.setattr(confluence, "_restore", lambda: opened.append(confluence.reference))
 
+    def external_open(url):
+        opened.append(url.toString())
+        return True
+
+    monkeypatch.setattr(confluence, "open_url", external_open)
+    assert not confluence.findChildren(QWebEngineView)
     workspace.open_item(first.item_id)
-    assert tabs.tabs.count() == 3
     assert [tabs.tabs.tabText(i) for i in range(3)] == ["Page du DAL", a.label, b.label]
-    assert opened[-1] == dal_url
-    profile = confluence.view.page().profile()
-    old_page = confluence.view.page()
+    assert opened == []
+    confluence.open_action.trigger()
+    assert opened == [dal_url]
     tabs.tabs.setCurrentIndex(2)
-    assert opened[-1] == b.url
-    assert confluence.view.page() is not old_page
-    assert confluence.view.page().profile() is profile
-    assert not confluence.associate.isEnabled() and not confluence.remove_association.isEnabled()
-    confluence.delete_association()
+    assert opened == [dal_url]
+    qtbot.mouseClick(confluence.open_button, Qt.MouseButton.LeftButton)
+    assert opened == [dal_url, b.url]
     assert workspace.references.references(first.item_id) == (None, dal_url)
 
     workspace.open_item(second.item_id)
-    assert opened[-1] == b.url
+    assert opened == [dal_url, b.url]
+    assert confluence.selected_adr == b
     tabs.tabs.setCurrentIndex(0)
-    assert confluence.reference is None
+    assert not confluence.open_action.isEnabled()
     workspace.open_item(first.item_id)
-    assert opened[-1] == dal_url
+    assert confluence.reference == dal_url
     product = service.create_product("Autre produit synthétique")
     version = service.create_version(product.product_id, "v2")
     other_campaign = service.create_campaign(version.version_id, "Autre version")
@@ -1376,10 +1380,9 @@ def test_version_adr_actions_add_edit_and_remove_without_editing_confluence(
 
     workspace.show()
     import_review_pair(workspace, tmp_path)
-    panel = workspace.sources["confluence"]
+    panel = workspace.confluence
     tabs = panel.adr_tabs
-    assert tabs is not None
-    monkeypatch.setattr(panel, "_restore", lambda: None)
+    monkeypatch.setattr(panel, "open_url", lambda url: pytest.fail("Saving must not open a URL"))
     saved_url = "https://example.invalid/adr?pageId=23"
     callbacks = []
 
@@ -1394,7 +1397,7 @@ def test_version_adr_actions_add_edit_and_remove_without_editing_confluence(
     QTimer.singleShot(0, lambda: edit_dialog("ADR ajouté", saved_url))
     tabs.add.trigger()
     assert callbacks == ["ADR ajouté"]
-    assert panel.reference == saved_url
+    assert panel.selected_adr is not None and panel.selected_adr.url == saved_url
     assert tabs.tabs.tabText(tabs.tabs.currentIndex()) == "ADR ajouté"
     QTimer.singleShot(0, lambda: edit_dialog("ADR renommé", saved_url))
     tabs.edit.trigger()
@@ -1404,3 +1407,36 @@ def test_version_adr_actions_add_edit_and_remove_without_editing_confluence(
     tabs.remove.trigger()
     assert tabs.tabs.isHidden()
     assert panel.reference is None
+
+
+def test_confluence_dal_reference_is_saved_without_opening_and_browser_failure_is_reported(
+    workspace, monkeypatch
+):
+    from PySide6.QtWidgets import QInputDialog
+
+    panel = workspace.confluence
+    item_id = UUID(int=1)
+    panel.select_version_item(item_id, None, None)
+    handed = []
+
+    def browser(url):
+        handed.append(url.toString())
+        return False
+
+    monkeypatch.setattr(panel, "open_url", browser)
+    address = "https://example.invalid/wiki/pages?id=42#revision"
+    monkeypatch.setattr(QInputDialog, "getText", lambda *_: (address, True))
+    panel.associate.trigger()
+    assert handed == []
+    assert workspace.references.references(item_id) == (None, address)
+    panel.open_action.trigger()
+    assert handed == [address]
+    assert "Impossible d’ouvrir le navigateur" in panel.message.text()
+
+    monkeypatch.setattr(QInputDialog, "getText", lambda *_: ("http://example.invalid/wiki", True))
+    panel.associate.trigger()
+    assert workspace.references.references(item_id) == (None, address)
+    panel.select_version_item(item_id, "https://example.invalid/login.action?token=fake", None)
+    panel.open_action.trigger()
+    assert handed == [address]
+    assert panel.message.property("state") == "error"

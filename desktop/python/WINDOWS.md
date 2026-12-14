@@ -31,7 +31,7 @@ Pour sauvegarder ou restaurer, fermez d’abord l’application et vérifiez qu�
 
 ## Associer et restaurer une référence
 
-Sur une page métier chargée, utilisez l’étoile ou le menu « ⋯ » du panneau MegaOPEX ou Confluence. « Associer cette page au DAL » enregistre la page pour ce DAL. Une fois la transaction enregistrée, le statut affiche « Associé ». Une adresse avec des paramètres ambigus demande un accord avant sauvegarde. Lorsque vous consultez une autre page, « Revenir à la page associée » retrouve le lien enregistré et « Remplacer la référence par cette page » demande une confirmation avant de le remplacer.
+Sur une page métier chargée, utilisez l’étoile ou le menu « ⋯ » du panneau MegaOPEX. « Associer cette page au DAL » enregistre la page pour ce DAL. Une fois la transaction enregistrée, le statut affiche « Associé ». Une adresse avec des paramètres ambigus demande un accord avant sauvegarde. Lorsque vous consultez une autre page, « Revenir à la page associée » retrouve le lien enregistré et « Remplacer la référence par cette page » demande une confirmation avant de le remplacer.
 
 **Changer de DAL, fermer l’application ou installer une mise à jour.** Document Reviewer
 enregistre et ferme dans Word uniquement le DAL qu’il a ouvert. « Retour aux DAL »
@@ -44,7 +44,7 @@ Réduire la fenêtre, en revanche, ne déclenche aucun enregistrement automatiqu
 Vérifier que l’écran d’attente couvre le panneau Word jusqu’au changement de vue,
 qu’il disparaît en cas de refus et qu’un DAL déjà fermé ne déclenche pas d’écran d’attente.
 
-Le DAL ouvre ses deux références lors de la reprise de la relecture. L’icône de lien dans chaque panneau ouvre l’adresse ; les commandes précédentes, suivantes et de zoom sont dans le menu « ⋯ ». Les badges reflètent l’état du lien enregistré. Le menu « ⋯ », puis « Paramètres avancés · Accès au référentiel », permet de revoir les sites approuvés. En cas de session expirée, terminez la connexion puis utilisez « Revenir à la page associée ». En cas d’échec de restauration, vérifiez l’accès et réessayez. La référence enregistrée reste disponible.
+À l’ouverture du DAL, MegaOPEX restaure sa page intégrée. Les commandes de navigation, de zoom et d’accès à son référentiel restent dans son menu. Confluence présente uniquement les liens enregistrés, sans ouvrir de page automatiquement.
 
 **Word dans une fenêtre séparée.** Si l’application se ferme ou devient instable avec Word intégré,
 activez **Word séparé** dans la barre du bas avant d’ouvrir un DAL. Le choix est mémorisé ;
@@ -59,11 +59,11 @@ l’en-tête du DAL et le menu **⋯** de relecture permet de rouvrir Word.
 
 Dans **Confluence**, utilisez **Associer un ADR** pour saisir un intitulé et une adresse
 HTTPS. Les onglets sont partagés entre les DAL de la même version du produit.
-**Page du DAL** conserve l’ancienne association. Les actions de gestion du bandeau
-ADR permettent de modifier ou retirer un lien, sans modifier la page Confluence.
-Seule la page de l’onglet sélectionné se charge ; changer d’onglet rouvre sa page
-associée dans la même session Confluence. L’objet de la dernière révision apparaît
-dans l’en-tête en mode Word séparé ; les objets longs se déplient sur place.
+**Page du DAL** conserve le lien propre à ce DAL ; utilisez **Associer la page du DAL**
+pour le renseigner. Choisissez un onglet puis **Ouvrir dans le navigateur**.
+Ajouter, modifier, retirer ou sélectionner un lien n’ouvre pas d’onglet dans
+le navigateur. L’objet de la dernière révision reste dans l’en-tête du DAL
+en mode Word séparé.
 
 Word reste ouvert lorsque vous changez de DAL ou quittez Document Reviewer.
 Enregistrez le DAL dans Word avant **Actualiser les remarques** ou **Terminer et suivant**.
@@ -72,17 +72,17 @@ passage est réservé à Word intégré.
 
 **Réduire Document Reviewer avec Word ouvert.** Word est détaché avant la réduction et reste ouvert sur le DAL original. Rien n’est fermé ni enregistré à votre place. Au retour, choisissez **Rouvrir dans Word** dans les actions du panneau Word pour réintégrer la fenêtre si elle correspond toujours au même document. Si le détachement est refusé, la réduction est annulée : détachez Word avant de réessayer.
 
-**Connexion Confluence facultative.** Si votre entreprise autorise la mémorisation, ouvrez la page de connexion dans le panneau Confluence, puis **⋯ → Mémoriser la connexion Confluence…**. Vérifiez l’adresse, saisissez l’identifiant et le mot de passe dans la fenêtre locale, puis cliquez sur « Enregistrer dans le coffre Windows ». Un message confirme la mémorisation. La même page de connexion, y compris les deux variantes natives de la même instance Confluence, est ensuite préremplie quand son formulaire est reconnu ; cliquez vous-même sur le bouton de connexion. Si le formulaire apparaît tardivement, utilisez **⋯ → Préremplir la connexion Confluence**.
-
-**Validation automatique facultative.** Après avoir mémorisé la connexion, ouvrez **⋯ → Connexion automatique Confluence…**, confirmez, puis actualisez la page si elle est déjà ouverte. Document Reviewer valide le formulaire natif après l’avoir rempli. Si la connexion échoue, l’application ne réessaie pas en boucle : terminez la connexion à la main. Le même menu permet de désactiver la validation et de conserver le préremplissage. Les connexions déjà mémorisées ne sont pas validées automatiquement avant votre accord.
-
-Le coffre enregistre une seule connexion par compte Windows sur ce poste, hors base et hors sauvegarde de Document Reviewer. **⋯ → Oublier la connexion Confluence…** la supprime sans déconnecter la session déjà ouverte. Les sessions restent uniquement en mémoire. Les fenêtres SSO séparées, connexions sans mot de passe et formulaires non compatibles restent manuels. Les sites, certificats et politiques du poste ne sont pas modifiés. Voir [ADR-0013](../../docs/adr/0013-confluence-credentials.md).
-
+**Connexion Confluence.** Le navigateur du poste utilise sa propre session.
+Document Reviewer ne lui transmet aucun identifiant, mot de passe ni cookie.
+Une connexion peut être demandée par le navigateur si sa session a expiré.
+Les anciennes autorisations locales et les références sont conservées.
 
 ## Recette sur le poste professionnel
 
+Dans Confluence, vérifier qu’un lien ADR ou DAL est conservé après redémarrage, qu’aucune page ne s’ouvre à la sélection du DAL et que le bouton ouvre la page exacte dans le navigateur par défaut du poste.
+
 1. Ouvrir les trois panneaux sur les tailles d’écran disponibles. À 100 %, 125 % et 150 % de mise à l’échelle Windows, vérifier la hauteur des barres, le focus, les infobulles, le menu de débordement et les séparateurs à la souris puis au clavier.
-2. Dans chaque panneau, utiliser « Afficher ou modifier l’adresse ». Dans « ⋯ » puis « Paramètres avancés · Accès au référentiel », l’adresse principale désigne le site du référentiel. Les sites supplémentaires sont ceux dont il a besoin pour ouvrir la page de connexion professionnelle ou afficher certaines ressources. Ajouter uniquement les sites connus et approuvés, une adresse HTTPS par ligne. Tester la connexion et la déconnexion séparément, puis précédent, suivant, copie de l’adresse, actualisation et zoom. Depuis une page qui demande un site inconnu, ouvrir « Examiner un site bloqué », vérifier l’adresse, refuser puis réessayer. Après approbation explicite, actualiser la page et vérifier la reprise. Vérifier le refus d’une erreur TLS, d’un téléchargement et d’une demande de permission. Si le SSO exige une fenêtre secondaire ou un certificat client, utiliser le navigateur professionnel approuvé et consigner le résultat localement.
+2. Dans MegaOPEX, utiliser « Afficher ou modifier l’adresse ». Dans « ⋯ » puis « Paramètres avancés · Accès au référentiel », l’adresse principale désigne le site du référentiel. Les sites supplémentaires sont ceux dont il a besoin pour ouvrir la page de connexion professionnelle ou afficher certaines ressources. Ajouter uniquement les sites connus et approuvés, une adresse HTTPS par ligne. Tester la connexion et la déconnexion séparément, puis précédent, suivant, copie de l’adresse, actualisation et zoom. Depuis une page qui demande un site inconnu, ouvrir « Examiner un site bloqué », vérifier l’adresse, refuser puis réessayer. Après approbation explicite, actualiser la page et vérifier la reprise. Vérifier le refus d’une erreur TLS, d’un téléchargement et d’une demande de permission. Si le SSO exige une fenêtre secondaire ou un certificat client, utiliser le navigateur professionnel approuvé et consigner le résultat localement.
 3. Fermer les autres fenêtres Word et ouvrir un DOCX synthétique depuis une campagne. Vérifier que le ruban et le document se trouvent dans le panneau Document, puis redimensionner ce panneau et passer le focus d'un panneau à l'autre.
 4. Commenter dans Word, enregistrer avec Ctrl+S, puis actualiser les remarques. Vérifier le commentaire dans la fiche Excel et dans le DAL original après réouverture.
 5. Vérifier le détachement et la fermeture normale de Word. En cas d'échec, lire le message dans le panneau Document, résoudre la cause et utiliser « Rouvrir dans Word ».
@@ -93,7 +93,7 @@ Consigner seulement les catégories de résultat partageables. Exclure les URL, 
 
 ### Vérifier les dispositions et les réglages locaux
 
-- Avec un DAL et ses deux références ouverts, choisir successivement « Triptyque », « Comparer DAL et MegaOPEX » et « Comparer DAL et Confluence » dans le menu des actions de relecture. Maximiser chaque panneau puis restaurer avec son bouton ou Échap. Vérifier que les vues gardent leur session, leur historique, leur zoom et leur passage affiché. Vérifier aussi la sélection dans le lecteur et une remarque en cours.
+- Avec un DAL et ses deux références ouverts, choisir successivement « Triptyque », « Comparer DAL et MegaOPEX » et « Comparer DAL et Confluence » dans le menu des actions de relecture. Maximiser chaque panneau puis restaurer avec son bouton ou Échap. Vérifier que MegaOPEX garde sa session, son historique et son zoom, et que les liens Confluence restent associés. Vérifier aussi la sélection dans le lecteur et une remarque en cours.
 - Déplacer les deux séparateurs, modifier les zooms des référentiels, puis activer « Commandes dans les menus ». Fermer et relancer : contrôler la reprise de la disposition de base, des proportions, des zooms, des barres et des sites approuvés. Une reconnexion aux référentiels peut être nécessaire au démarrage, car les sessions sont en mémoire.
 - Réinitialiser les préférences d’affichage. Vérifier le retour au triptyque, aux zooms par défaut et aux barres standard. Vérifier que les références et les sites autorisés subsistent.
 - Vérifier les actions de relecture dans la barre et son menu : liste, DAL précédent et suivant, prochain DAL non terminé, clôture et réouverture, remarques, export des FDL et recherche de mises à jour dans la barre d’état.
@@ -119,7 +119,7 @@ aucune politique Windows.
 
 ## Interruption du rendu d’un référentiel
 
-Si MegaOPEX ou Confluence indique « Rendu interrompu », utilisez le bouton ↻
+Si MegaOPEX indique « Rendu interrompu », utilisez le bouton ↻
 (Recharger le référentiel). Seul le panneau concerné est recréé ; le profil
 SSO et les références enregistrées sont conservés. Si aucune référence n’a
 été associée, le dialogue d’adresse permet une nouvelle navigation explicite.
