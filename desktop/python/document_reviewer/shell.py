@@ -66,7 +66,7 @@ from .review_layout import ReviewArrangement, ReviewLayout
 from .review_workspace.adapters import SQLiteReferenceCatalog
 from .review_workspace.api import DocumentRevisionId, DocumentSelection
 from .review_workspace.browser import create_browser
-from .review_workspace.credential_store import WindowsConfluenceCredentialStore
+from .review_workspace.confluence_ui import ExternalConfluencePanel
 from .review_workspace.ports import ReferenceStorageError
 from .review_workspace.source_ui import SourcePanel
 from .review_workspace.word_lifecycle import WordCommentAnchor, navigate_word_comment
@@ -125,35 +125,30 @@ class Workspace(QMainWindow):
         self.home.export_campaign.connect(self.export_campaign_findings)
         self.stack = WorkspacePages()
         self.stack.addWidget(self.home)
-        self.sources: dict[str, SourcePanel] = {}
-        for name, kind in (("MegaOPEX", "megaopex"), ("Confluence", "confluence")):
-            view, browser_page, _ = create_browser(profiles)
-            panel = SourcePanel(
-                name,
-                kind,
-                view,
-                browser_page,
-                self.references,
-                self.references.source_access(kind),
-                partial(self.references.save_source_origins, kind),
-                partial(self.save_source_zoom, kind),
-                partial(self.maximize_panel, kind),
-                adr_catalog=self.references if kind == "confluence" else None,
-                credential_store=(
-                    WindowsConfluenceCredentialStore()
-                    if kind == "confluence" and sys.platform == "win32"
-                    else None
-                ),
-            )
-            panel.set_zoom(
-                self.preferences.integer(f"display/{kind}-zoom", 100, 50, 250), persist=False
-            )
-            self.sources[kind] = panel
+        view, browser_page, _ = create_browser(profiles)
+        self.megaopex = SourcePanel(
+            "MegaOPEX",
+            "megaopex",
+            view,
+            browser_page,
+            self.references,
+            self.references.source_access("megaopex"),
+            partial(self.references.save_source_origins, "megaopex"),
+            partial(self.save_source_zoom, "megaopex"),
+            partial(self.maximize_panel, "megaopex"),
+        )
+        self.megaopex.set_zoom(
+            self.preferences.integer("display/megaopex-zoom", 100, 50, 250), persist=False
+        )
+        self.confluence = ExternalConfluencePanel(
+            self.references, self.references, partial(self.maximize_panel, "confluence")
+        )
+        self.sources: dict[str, SourcePanel | ExternalConfluencePanel] = {
+            "megaopex": self.megaopex,
+            "confluence": self.confluence,
+        }
         self.review_layout = ReviewLayout(
-            self.document,
-            self.sources["megaopex"],
-            self.sources["confluence"],
-            self.preferences,
+            self.document, self.megaopex, self.confluence, self.preferences
         )
 
         self.current_id: UUID | None = None
@@ -495,8 +490,7 @@ class Workspace(QMainWindow):
         self.preferences.reset_display()
         self.review_layout.reset()
         self.set_compact(False)
-        for panel in self.sources.values():
-            panel.set_zoom(100, persist=False)
+        self.megaopex.set_zoom(100, persist=False)
         status(self.message, "Préférences d’affichage réinitialisées.", "success")
 
     def _saved_word_findings(self, campaign_id: CampaignId, dal_id: DalId) -> list[ReviewFinding]:
@@ -633,8 +627,8 @@ class Workspace(QMainWindow):
                 source.clear_item()
             status(self.message, "Impossible de lire les références. Rouvrez ce DAL.", "error")
         else:
-            self.sources["megaopex"].select_item(item_id, megaopex)
-            self.sources["confluence"].select_version_item(
+            self.megaopex.select_item(item_id, megaopex)
+            self.confluence.select_version_item(
                 item_id, confluence, campaign.version_id if campaign is not None else None
             )
         self.stack.setCurrentIndex(1)

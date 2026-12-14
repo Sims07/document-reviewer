@@ -20,6 +20,14 @@ LAYERS = {
     "login_form": {"navigation", "ports"},
     "source_login_ui": {"browser", "login_form", "ports"},
     "adr_tabs_ui": {"api", "ports", "source_access_ui", "design_system"},
+    "confluence_ui": {
+        "adr_tabs_ui",
+        "api",
+        "design_system",
+        "navigation",
+        "ports",
+        "source_access_ui",
+    },
     "source_ui": {
         "adr_tabs_ui",
         "api",

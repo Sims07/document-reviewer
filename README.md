@@ -1,6 +1,6 @@
 # Document Reviewer
 
-Application Windows de gestion des campagnes de relecture de DAL avec Word Desktop, MegaOPEX et Confluence dans une même fenêtre. Le socle Python est distribué sous forme de ZIP versionné par le workflow « Python desktop ». Voir le [guide Windows](desktop/python/WINDOWS.md) pour l’installation, le lancement, le diagnostic, le stockage local et la recette SSO/Word.
+Application Windows de gestion des campagnes de relecture de DAL avec Word Desktop, MegaOPEX et les liens Confluence. Le socle Python est distribué sous forme de ZIP versionné par le workflow « Python desktop ». Voir le [guide Windows](desktop/python/WINDOWS.md) pour l’installation, le lancement, le diagnostic, le stockage local et la recette SSO/Word.
 
 Le DAL original est ouvert dans Word Desktop, sans copie de relecture. Le moteur historique `docx-preview` reste construit pour les tests du lecteur passif. Depuis la racine, exécuter `npm ci` puis `npm exec -- vite build --config scripts/desktop-preview.config.mjs` avant les tests ou le packaging desktop. Aucun Node.js n’est nécessaire à l’exécution du ZIP.
 
@@ -39,7 +39,7 @@ Le dépôt public contient uniquement du code et des exemples synthétiques. Ne 
 
 Dans la relecture, le menu « ⋯ » permet de choisir le triptyque ou de comparer le DAL à un seul référentiel. Chaque panneau dispose d’une commande de maximisation, avec retour par Échap. Les barres compactes donnent accès aux adresses, au zoom et aux associations. Les dispositions, les zooms et les autorisations HTTPS approuvées sont mémorisés localement. Le [guide Windows](desktop/python/WINDOWS.md) détaille les réglages de connexion.
 
-Le panneau Confluence ouvre en onglets les ADR associés à la version du produit, séparément de la page liée au DAL. En mode Word séparé, l’objet de la dernière révision reste lisible sur place. Voir [ADR-0014](docs/adr/0014-version-confluence-adr-tabs.md).
+Le panneau Confluence conserve les ADR de la version et le lien du DAL. Choisissez un lien et ouvrez-le dans le navigateur du poste. En mode Word séparé, l’objet de la dernière révision reste lisible sur place. Voir [ADR-0014](docs/adr/0014-version-confluence-adr-tabs.md).
 
 Les remarques architecturales restent elles aussi dans SQLite locale, associées au DAL et à sa révision. Le panneau de relecture permet d’exporter une FDL par DAL ou les FDL individuelles d’une campagne en XLSX compatible avec la macro historique. Les exports ne sont ni consolidés ni envoyés automatiquement. Voir [ADR-0009](docs/adr/0009-review-findings-storage-and-export.md).
 
